@@ -110,7 +110,7 @@ async function processPaidCheckout(event: Stripe.Event, eventSession: Stripe.Che
   const supabase = getSupabaseAdminClient();
   const [orderResult, paymentResult] = await Promise.all([
     supabase.from("marketplace_orders")
-      .select("id,buyer_name,seller_name,listing_title,quantity,total_price")
+      .select("id,buyer_name,seller_name,listing_title,listing_photos,quantity,total_price")
       .eq("id", orderId)
       .single(),
     supabase.from("marketplace_order_payments")

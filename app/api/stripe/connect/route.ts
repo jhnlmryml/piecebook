@@ -17,6 +17,54 @@ function isStripeError(error: unknown): error is Stripe.errors.StripeError {
   return error instanceof Stripe.errors.StripeError;
 }
 
+function stripeConnectErrorResponse(error: unknown, operation: "status" | "onboarding") {
+  if (error instanceof Error) {
+    const message = error.message;
+    console.error(`Stripe Connect ${operation} failed:`, error.name, message);
+
+    if (/seller(?:'s)? Stripe account/i.test(message)) {
+      captureServerException(error, `stripe.connect.${operation}`, {
+        error_type: error.name,
+        failure_area: "seller_account_storage",
+      });
+      return json(
+        {
+          error: {
+            code: "STRIPE_CONNECT_STORAGE_NOT_READY",
+            message:
+              "Stripe account storage is missing or out of date. Apply supabase-stripe-connect-migration.sql in Supabase, then retry.",
+          },
+        },
+        503,
+      );
+    }
+
+    if (
+      message.includes("Stripe is not configured") ||
+      message.includes("Server-side Supabase access is not configured") ||
+      message.includes("NEXT_PUBLIC_APP_URL") ||
+      message.includes("STRIPE_CONNECT_ACCOUNT_COUNTRY")
+    ) {
+      captureServerException(error, `stripe.connect.${operation}`, {
+        error_type: error.name,
+        failure_area: "server_configuration",
+      });
+      return json(
+        {
+          error: {
+            code: "STRIPE_CONNECT_CONFIGURATION_MISSING",
+            message:
+              "Stripe Connect is missing a required server setting. Check the deployment environment variables and retry.",
+          },
+        },
+        503,
+      );
+    }
+  }
+
+  return apiErrorResponse(error);
+}
+
 const connectRequestSchema = z.object({
   profileId: z.string().uuid(),
   listingId: z.string().uuid().optional(),
@@ -66,7 +114,7 @@ export async function GET(request: Request) {
       console.error("Could not verify the connected seller account:", error.type, error.code ?? "unknown", error.statusCode ?? "no-status", error.requestId ?? "no-request-id");
       return json({ error: { code: "STRIPE_STATUS_UNAVAILABLE", message: "Seller payout status is temporarily unavailable." } }, 503);
     }
-    return apiErrorResponse(error);
+    return stripeConnectErrorResponse(error, "status");
   }
 }
 
@@ -161,6 +209,6 @@ export async function POST(request: Request) {
       };
       return json({ error: { code: "STRIPE_CONNECT_FAILED", message, ...debugDetails } }, 502);
     }
-    return apiErrorResponse(error);
+    return stripeConnectErrorResponse(error, "onboarding");
   }
 }

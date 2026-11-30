@@ -1245,7 +1245,7 @@ create table if not exists public.marketplace_seller_stripe_accounts (
   seller_id uuid not null references public.users(id) on delete restrict,
   stripe_account_id text not null unique,
   onboarding_status text not null default 'incomplete'
-    check (onboarding_status in ('incomplete', 'pending', 'connected')),
+    check (onboarding_status in ('incomplete', 'pending', 'restricted', 'connected')),
   details_submitted boolean not null default false,
   charges_enabled boolean not null default false,
   payouts_enabled boolean not null default false,

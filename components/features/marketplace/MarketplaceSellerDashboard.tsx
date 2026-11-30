@@ -350,7 +350,7 @@ export function MarketplaceSellerDashboard({
 
   return (
     <main className="scrollbar-hide h-full min-h-0 overflow-y-auto bg-background px-3 py-4 sm:px-5 sm:py-6 lg:px-8">
-      <div className="mx-auto w-full max-w-[92rem]">
+      <div className="mx-auto w-full max-w-368">
         <DashboardHeader onCreate={openCreateListing} disabled={!stripeEligible} />
 
         <div className="mt-5 flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
@@ -669,7 +669,7 @@ function SettingsSection({ profile }: { profile: NonNullable<ReturnType<typeof u
           <div className="min-w-0"><h3 className="truncate font-semibold">{profile.full_name || "Seller profile"}</h3><p className="truncate text-sm text-muted-foreground">{profile.email || "No email on this profile"}</p></div>
         </div>
         <dl className="grid gap-x-6 gap-y-4 pt-4 sm:grid-cols-2">
-          {items.map((item) => <div key={item.label}><dt className="text-xs font-medium text-muted-foreground">{item.label}</dt><dd className="mt-1 break-words text-sm font-medium">{item.value}</dd></div>)}
+          {items.map((item) => <div key={item.label}><dt className="text-xs font-medium text-muted-foreground">{item.label}</dt><dd className="mt-1 wrap-break-word text-sm font-medium">{item.value}</dd></div>)}
         </dl>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
           <p className="max-w-xl text-xs leading-5 text-muted-foreground">Changes to your public seller profile are managed through Piecebook profile settings.</p>

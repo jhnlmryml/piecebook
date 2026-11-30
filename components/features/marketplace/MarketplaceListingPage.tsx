@@ -495,7 +495,7 @@ export default function MarketplaceListingPage({
                       <MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
                       <div className="min-w-0">
                         <dt className="text-muted-foreground">Pickup location</dt>
-                        <dd className="mt-0.5 break-words font-medium">{listing.location}</dd>
+                        <dd className="mt-0.5 wrap-break-word font-medium">{listing.location}</dd>
                       </div>
                     </div>
                     {listing.description && (
@@ -655,7 +655,7 @@ export default function MarketplaceListingPage({
                     </div>
                     <div className="min-w-0">
                       <dt className="text-xs text-muted-foreground">Pickup location</dt>
-                      <dd className="mt-0.5 break-words font-medium">{listing.location}</dd>
+                      <dd className="mt-0.5 wrap-break-word font-medium">{listing.location}</dd>
                     </div>
                   </dl>
                 </Card>
