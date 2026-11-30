@@ -10,7 +10,7 @@ import {
 import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { Ellipsis, Heart, Loader2, MessageCircle, RefreshCw, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { PostComposer } from "@/components/features/posts/PostComposer";
@@ -19,6 +19,7 @@ import { LocalDateTime } from "@/components/shared/LocalDateTime";
 import { useProfile } from "@/context/ProfileContext";
 import {
   getWallPosts,
+  invalidateWallPosts,
   deleteWallPost,
   togglePostLike,
   WALL_POST_LIMIT,
@@ -82,6 +83,8 @@ export default function WallFeed({
   const [isDeletingPost, setIsDeletingPost] = useState(false);
   const [exitingPostIds, setExitingPostIds] = useState<Set<string>>(new Set());
   const postsRef = useRef(posts);
+  const postsLoadRequestId = useRef(0);
+  const postsRefreshTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completedPostExits = useRef(new Set<string>());
   const deletedPostIds = useRef(new Set<string>());
 
@@ -89,11 +92,13 @@ export default function WallFeed({
     postsRef.current = posts;
   }, [posts]);
 
-  const loadPosts = useCallback(async (showLoading = true) => {
+  const loadPosts = useCallback(async (showLoading = true, forceRefresh = false) => {
+    const requestId = ++postsLoadRequestId.current;
     if (showLoading) setIsLoading(true);
     setLoadError(null);
     try {
-      const loadedPosts = await getWallPosts();
+      const loadedPosts = await getWallPosts(forceRefresh);
+      if (requestId !== postsLoadRequestId.current) return;
       setPosts((currentPosts) => {
         const mergedPosts = new Map(
           loadedPosts
@@ -111,19 +116,47 @@ export default function WallFeed({
         return sortPosts(Array.from(mergedPosts.values()));
       });
     } catch (error) {
+      if (requestId !== postsLoadRequestId.current) return;
       const message =
         error instanceof Error ? error.message : "Could not load wall posts.";
       setLoadError(message);
     } finally {
-      if (showLoading) setIsLoading(false);
+      if (requestId === postsLoadRequestId.current) setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     // Refresh cached feed state after route changes, such as returning from a profile.
     let isCurrent = true;
+    const requestId = ++postsLoadRequestId.current;
+    const scheduleFeedRefresh = () => {
+      if (postsRefreshTimeout.current) clearTimeout(postsRefreshTimeout.current);
+      postsRefreshTimeout.current = setTimeout(() => {
+        postsRefreshTimeout.current = null;
+        void loadPosts(false, true);
+      }, 150);
+    };
     const unsubscribe = subscribeToRealtimeChanges((change) => {
+      if (change.table === "post_comments") {
+        invalidateWallPosts();
+        const record = change.eventType === "DELETE" ? change.oldRecord : change.newRecord;
+        const postId = String(record.post_id ?? "");
+        const delta = change.eventType === "INSERT" ? 1 : change.eventType === "DELETE" ? -1 : 0;
+        if (postId && delta !== 0) {
+          setPosts((currentPosts) => currentPosts.map((post) =>
+            post.id === postId
+              ? {
+                  ...post,
+                  commentCount: Math.max(0, (post.commentCount ?? post.comments?.length ?? 0) + delta),
+                }
+              : post,
+          ));
+        }
+        scheduleFeedRefresh();
+        return;
+      }
       if (change.table !== "posts") return;
+      invalidateWallPosts();
       if (change.eventType === "DELETE") {
         const deletedId = String(change.oldRecord.id ?? "");
         if (!deletedId) return;
@@ -134,12 +167,14 @@ export default function WallFeed({
         ) {
           setExitingPostIds((current) => new Set(current).add(deletedId));
         }
+        scheduleFeedRefresh();
         return;
       }
 
       const changedPost = change.newRecord as unknown as WallPost;
       if (!changedPost.id) return;
       deletedPostIds.current.delete(changedPost.id);
+      scheduleFeedRefresh();
       setPosts((currentPosts) => {
         const existingPost = currentPosts.find((post) => post.id === changedPost.id);
         if (change.eventType === "UPDATE" && !existingPost) return currentPosts;
@@ -155,7 +190,7 @@ export default function WallFeed({
 
     getWallPosts()
       .then((loadedPosts) => {
-        if (!isCurrent) return;
+        if (!isCurrent || requestId !== postsLoadRequestId.current) return;
         setLoadError(null);
         setPosts((currentPosts) => {
           const mergedPosts = new Map(
@@ -175,24 +210,27 @@ export default function WallFeed({
         });
       })
       .catch((error: unknown) => {
-        if (!isCurrent) return;
+        if (!isCurrent || requestId !== postsLoadRequestId.current) return;
         setLoadError(
           error instanceof Error ? error.message : "Could not load wall posts.",
         );
       })
       .finally(() => {
-        if (isCurrent) setIsLoading(false);
+        if (isCurrent && requestId === postsLoadRequestId.current) setIsLoading(false);
       });
 
     return () => {
       isCurrent = false;
+      postsLoadRequestId.current += 1;
+      if (postsRefreshTimeout.current) clearTimeout(postsRefreshTimeout.current);
+      postsRefreshTimeout.current = null;
       unsubscribe();
     };
-  }, [pathname]);
+  }, [loadPosts, pathname]);
 
   useEffect(() => {
     const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") void loadPosts(false);
+      if (document.visibilityState === "visible") void loadPosts(false, true);
     };
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => document.removeEventListener("visibilitychange", refreshWhenVisible);

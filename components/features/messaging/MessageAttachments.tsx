@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Download, LoaderCircle, Paperclip } from "lucide-react";
 import Image from "next/image";
 import { isSupabasePublicImage } from "@/lib/is-supabase-public-image";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import {
   downloadMessageAttachment,

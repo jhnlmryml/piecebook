@@ -178,9 +178,28 @@ export function getMarketplaceListingSnapshot(listingId: string): MarketplaceLis
 export async function getMarketplaceMessageListing(
   listingId: string,
 ): Promise<MarketplaceMessageListing | null> {
-  return apiRequest<MarketplaceMessageListing | null>(
-    `marketplace/listings/${encodeURIComponent(listingId)}/message-card`,
-  );
+  const listings = await getMarketplaceMessageListings([listingId]);
+  return listings[listingId] ?? null;
+}
+
+export async function getMarketplaceMessageListings(
+  listingIds: readonly string[],
+): Promise<Record<string, MarketplaceMessageListing | null>> {
+  const ids = [...new Set(listingIds)];
+  if (ids.length === 0) return {};
+
+  const batches: string[][] = [];
+  for (let index = 0; index < ids.length; index += 100) {
+    batches.push(ids.slice(index, index + 100));
+  }
+
+  const results = await Promise.all(batches.map((batch) =>
+    apiRequest<Record<string, MarketplaceMessageListing>>(
+      `marketplace/listing-message-cards?ids=${encodeURIComponent(batch.join(","))}`,
+    ),
+  ));
+  const loadedListings = Object.assign({}, ...results);
+  return Object.fromEntries(ids.map((id) => [id, loadedListings[id] ?? null]));
 }
 
 export async function refreshMarketplaceListings() {

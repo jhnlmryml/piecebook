@@ -2,7 +2,7 @@
 
 import type { SubmitEventHandler } from "react";
 import { Check, Pencil, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { MESSAGE_MAX_LENGTH } from "@/lib/form-schemas";
 import { PostComposerInput } from "@/components/features/posts/PostComposerInput";
 import { Button } from "@/components/ui/button";

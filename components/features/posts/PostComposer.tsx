@@ -7,7 +7,7 @@ import {
   useState,
   type SubmitEvent,
 } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   imageFileSchema,
   postDraftSchema,
@@ -249,7 +249,7 @@ export function PostComposer({ onPostCreated }: PostComposerProps) {
   }, [isExpanded]);
 
   return (
-    <div ref={containerRef} className="piecebook-card-surface rounded-2xl border shadow-sm outline-none focus:outline-none">
+    <div ref={containerRef} className="cursor-pointer piecebook-card-surface rounded-2xl border shadow-sm outline-none focus:outline-none">
       <button
         type="button"
         onClick={() => setIsExpanded((prev) => !prev)}

@@ -6,6 +6,7 @@ import {
   MESSAGE_ATTACHMENT_MAX_COUNT,
 } from "@/lib/form-schemas";
 import type { Json, Tables, TablesInsert } from "@/types/supabase";
+import { mapInBatches } from "@/lib/server/query-batches";
 import {
   ApiError,
   databaseError,
@@ -153,17 +154,38 @@ async function getDeletedBefore(profileId: string) {
 
 async function getMessages(profileId: string) {
   const supabase = getSupabaseClient();
-  const rows: MessageRow[] = [];
-  for (let offset = 0; ; offset += MESSAGE_PAGE_SIZE) {
-    const { data, error } = await supabase
+  const columns = "id,listing_id,marketplace_order_id,sender_id,recipient_id,body,attachments,read_at,created_at,edited_at";
+  const messageQuery = () => supabase
+    .from("message")
+    .select(columns)
+    .or(`sender_id.eq.${profileId},recipient_id.eq.${profileId}`);
+
+  const { data: firstPage, error: firstPageError } = await messageQuery()
+    .order("created_at", { ascending: true })
+    .range(0, MESSAGE_PAGE_SIZE - 1);
+  if (firstPageError) databaseError("Could not load messages", firstPageError);
+
+  const rows: MessageRow[] = [...firstPage];
+  if (firstPage.length === MESSAGE_PAGE_SIZE) {
+    const { count, error: countError } = await supabase
       .from("message")
-      .select("*")
-      .or(`sender_id.eq.${profileId},recipient_id.eq.${profileId}`)
-      .order("created_at", { ascending: true })
-      .range(offset, offset + MESSAGE_PAGE_SIZE - 1);
-    if (error) databaseError("Could not load messages", error);
-    rows.push(...data);
-    if (data.length < MESSAGE_PAGE_SIZE) break;
+      .select("id", { count: "exact", head: true })
+      .or(`sender_id.eq.${profileId},recipient_id.eq.${profileId}`);
+    if (countError) databaseError("Could not count messages", countError);
+
+    const pageCount = Math.ceil((count ?? firstPage.length) / MESSAGE_PAGE_SIZE);
+    const pages = await mapInBatches(
+      Math.max(0, pageCount - 1),
+      4,
+      (pageIndex) =>
+        messageQuery()
+          .order("created_at", { ascending: true })
+          .range((pageIndex + 1) * MESSAGE_PAGE_SIZE, (pageIndex + 2) * MESSAGE_PAGE_SIZE - 1),
+    );
+    for (const page of pages) {
+      if (page.error) databaseError("Could not load messages", page.error);
+      rows.push(...page.data);
+    }
   }
 
   const [hiddenIds, deletedBefore] = await Promise.all([
@@ -179,21 +201,31 @@ async function getMessages(profileId: string) {
   });
   if (visible.length === 0) return json([]);
 
-  const reactions: ReactionRow[] = [];
-  for (let offset = 0; offset < visible.length; offset += 100) {
-    const batch = visible.slice(offset, offset + 100);
-    const { data, error } = await supabase
-      .from("message_reactions")
-      .select("*")
-      .in("message_id", batch.map(({ id }) => id));
-    if (error) databaseError("Could not load message reactions", error);
-    reactions.push(...data);
+  const reactionBatches = await mapInBatches(
+    Math.ceil(visible.length / 100),
+    4,
+    (batchIndex) => {
+      const batch = visible.slice(batchIndex * 100, (batchIndex + 1) * 100);
+      return supabase
+        .from("message_reactions")
+        .select("*")
+        .in("message_id", batch.map(({ id }) => id));
+    },
+  );
+  const reactionsByMessage = new Map<string, ReactionRow[]>();
+  for (const result of reactionBatches) {
+    if (result.error) databaseError("Could not load message reactions", result.error);
+    for (const reaction of result.data) {
+      const reactions = reactionsByMessage.get(reaction.message_id) ?? [];
+      reactions.push(reaction);
+      reactionsByMessage.set(reaction.message_id, reactions);
+    }
   }
 
   return json(visible.map((message) => ({
     ...message,
     attachments: parseAttachments(message.attachments),
-    reactions: reactions.filter((reaction) => reaction.message_id === message.id),
+    reactions: reactionsByMessage.get(message.id) ?? [],
   })));
 }
 

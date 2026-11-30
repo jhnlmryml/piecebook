@@ -16,10 +16,9 @@ type ApiErrorResponse = {
   };
 };
 
-export async function apiRequest<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
+const pendingGetRequests = new Map<string, Promise<unknown>>();
+
+async function sendApiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/v1/${path.replace(/^\/+/, "")}`, {
     cache: "no-store",
     ...init,
@@ -52,6 +51,31 @@ export async function apiRequest<T>(
   }
 
   return result as T;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const normalizedPath = `/api/v1/${path.replace(/^\/+/, "")}`;
+  const method = (init?.method ?? "GET").toUpperCase();
+  const canShareRequest = method === "GET" && !init?.signal && !init?.body;
+  if (!canShareRequest) return sendApiRequest<T>(path, init);
+
+  const pending = pendingGetRequests.get(normalizedPath);
+  if (pending) return pending as Promise<T>;
+
+  const request = sendApiRequest<T>(path, init).finally(() => {
+    if (pendingGetRequests.get(normalizedPath) === request) {
+      pendingGetRequests.delete(normalizedPath);
+    }
+  });
+  pendingGetRequests.set(normalizedPath, request);
+  return request;
+}
+
+export function apiRequestUnshared<T>(path: string, init?: RequestInit): Promise<T> {
+  return sendApiRequest<T>(path, init);
 }
 
 export async function apiBlobRequest(path: string): Promise<Blob> {

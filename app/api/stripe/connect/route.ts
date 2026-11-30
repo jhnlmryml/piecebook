@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { connection } from "next/server";
 import { z } from "zod";
-import { ApiError, apiErrorResponse, json, readJson, requireUuid } from "@/lib/server/api-utils";
+import { ApiError, apiErrorResponse, captureServerException, json, readJson, requireUuid } from "@/lib/server/api-utils";
 import {
   getPublicAppUrl,
   getSellerStripeAccountState,
@@ -59,6 +59,10 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     if (isStripeError(error)) {
+      captureServerException(error, "stripe.connect.status", {
+        stripe_error_type: error.type,
+        stripe_error_code: error.code ?? "unknown",
+      });
       console.error("Could not verify the connected seller account:", error.type, error.code ?? "unknown", error.statusCode ?? "no-status", error.requestId ?? "no-request-id");
       return json({ error: { code: "STRIPE_STATUS_UNAVAILABLE", message: "Seller payout status is temporarily unavailable." } }, 503);
     }
@@ -123,9 +127,7 @@ export async function POST(request: Request) {
     if (status === "connected") return json({ status, url: null });
 
     const baseUrl = getPublicAppUrl(request);
-    const returnBase = input.listingId
-      ? `${baseUrl}/marketplace/${encodeURIComponent(input.listingId)}`
-      : `${baseUrl}/marketplace?seller_dashboard=1&section=payments`;
+    const returnBase = `${baseUrl}/marketplace?seller_dashboard=1&section=payments`;
     const returnSeparator = returnBase.includes("?") ? "&" : "?";
     const link = await stripe.v2.core.accountLinks.create({
       account: accountSnapshot.id,
@@ -141,6 +143,10 @@ export async function POST(request: Request) {
     return json({ status, url: link.url }, 201);
   } catch (error) {
     if (isStripeError(error)) {
+      captureServerException(error, "stripe.connect.onboarding", {
+        stripe_error_type: error.type,
+        stripe_error_code: error.code ?? "unknown",
+      });
       console.error("Stripe Connect onboarding failed:", error.type, error.code ?? "unknown", error.param ?? "no-param", error.statusCode ?? "no-status", error.requestId ?? "no-request-id");
       const message = error.code === "account_creation_losses_collector_unavailable"
         ? "Stripe has not enabled this platform to take responsibility for Express account losses. Complete Connect platform activation in the Stripe Dashboard, then retry."

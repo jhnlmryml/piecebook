@@ -304,6 +304,7 @@ export function MarketplaceSellerDashboard({
     const isStripeUnavailable = paymentStatus === "unavailable";
     const isPending = paymentStatus === "pending";
     const isIncomplete = paymentStatus === "incomplete";
+    const isRestricted = paymentStatus === "restricted";
     return (
       <main className="scrollbar-hide h-full min-h-0 overflow-y-auto bg-background px-3 py-5 sm:px-5 sm:py-7 lg:px-8">
         <div className="mx-auto w-full max-w-4xl">
@@ -315,12 +316,14 @@ export function MarketplaceSellerDashboard({
               </span>
               <p className="mt-5 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">Seller setup · step 1 of 1</p>
               <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-                {isStripeUnavailable ? "Stripe status is unavailable" : isPending ? "Stripe is reviewing your account" : isIncomplete ? "Finish setting up Stripe" : "Connect Stripe to start selling"}
+                {isStripeUnavailable ? "Stripe status is unavailable" : isRestricted ? "Stripe account needs attention" : isPending ? "Stripe is reviewing your account" : isIncomplete ? "Finish setting up Stripe" : "Connect Stripe to start selling"}
               </h2>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
                 {isStripeUnavailable
                   ? sellerPaymentError ?? "We could not confirm that your account can accept payments and receive payouts. Retry the check or continue onboarding."
-                  : isPending
+                  : isRestricted
+                    ? "Stripe has restricted one or more payment or payout capabilities for this account. Continue onboarding for details or contact Stripe support."
+                    : isPending
                     ? "Your Stripe account is connected, but it is not yet eligible to accept charges and receive payouts. Continue onboarding to provide any information Stripe still needs."
                     : "Piecebook uses Stripe Express to send seller payouts. Connect and finish Stripe onboarding before you create or publish marketplace listings."}
               </p>
@@ -531,10 +534,10 @@ function ListingsSection({
   return (
     <section aria-labelledby="seller-listings-heading">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div><h2 id="seller-listings-heading" className="text-lg font-bold tracking-tight">My Listings</h2><p className="mt-1 text-sm text-muted-foreground">Manage only the listings connected to your selected seller profile.</p></div>
+        <div><h2 id="seller-listings-heading" className="text-lg font-bold tracking-tight">My Listings</h2></div>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={onRefresh} className="h-10 rounded-xl"><RefreshCw className="size-4" />Refresh</Button>
-          <Button type="button" onClick={onCreate} className="h-10 rounded-xl"><Plus className="size-4" />Create listing</Button>
+          {/* <Button type="button" onClick={onCreate} className="h-10 rounded-xl"><Plus className="size-4" />Create listing</Button> */}
         </div>
       </div>
       {status === "loading" ? <ListingsLoading /> : status === "error" ? (

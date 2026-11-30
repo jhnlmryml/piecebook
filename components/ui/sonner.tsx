@@ -37,6 +37,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       toastOptions={{
+        duration: 4500,
+        closeButton: true,
         classNames: {
           toast: "cn-toast",
         },

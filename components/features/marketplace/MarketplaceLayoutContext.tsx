@@ -3,10 +3,11 @@
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useProfile } from "@/context/ProfileContext";
+import { clearSellerStripeStatus, getSellerStripeStatus } from "@/lib/stripe-connect-client";
 import type { Category } from "./marketplace-data";
 
 export type MarketplaceView = "browse" | "saved" | "selling" | "purchases" | "sales";
-export type SellerPaymentStatus = "loading" | "not_connected" | "incomplete" | "pending" | "connected" | "unavailable";
+export type SellerPaymentStatus = "loading" | "not_connected" | "incomplete" | "pending" | "restricted" | "connected" | "unavailable";
 
 type MarketplaceLayoutState = {
   activeView: MarketplaceView;
@@ -24,6 +25,7 @@ type MarketplaceLayoutState = {
   chooseCategory: (category: Category | null) => void;
   chooseFilterCategory: (category: Category | null) => void;
   openCreateListing: () => void;
+  refreshSellerPaymentStatus: () => Promise<void>;
 };
 
 const MarketplaceLayoutContext = createContext<MarketplaceLayoutState | null>(null);
@@ -64,22 +66,27 @@ export function MarketplaceLayoutProvider({ children }: { children: ReactNode })
     error: string | null;
   }>({ profileId: "", status: "unavailable", error: null });
 
+  const refreshSellerPaymentStatus = useCallback(async () => {
+    if (!currentUser) return;
+    clearSellerStripeStatus(currentUser.id);
+    try {
+      const status = await getSellerStripeStatus(currentUser.id);
+      setSellerPaymentState({ profileId: currentUser.id, status, error: null });
+    } catch (statusError: unknown) {
+      setSellerPaymentState({
+        profileId: currentUser.id,
+        status: "unavailable",
+        error: statusError instanceof Error ? statusError.message : "Could not verify Stripe seller eligibility.",
+      });
+    }
+  }, [currentUser]);
+
   useEffect(() => {
     if (isProfileLoading || !currentUser) return;
     let active = true;
-    const query = new URLSearchParams({ profileId: currentUser.id });
-    void fetch(`/api/stripe/connect?${query.toString()}`, { cache: "no-store" })
-      .then(async (response) => {
-        const result = (await response.json()) as {
-          status?: Exclude<SellerPaymentStatus, "loading">;
-          error?: { message?: string };
-        };
-        if (!response.ok || !result.status) {
-          throw new Error(result.error?.message ?? "Could not verify Stripe seller eligibility.");
-        }
-        if (active) {
-          setSellerPaymentState({ profileId: currentUser.id, status: result.status, error: null });
-        }
+    void getSellerStripeStatus(currentUser.id)
+      .then((status) => {
+        if (active) setSellerPaymentState({ profileId: currentUser.id, status, error: null });
       })
       .catch((statusError: unknown) => {
         if (active) {
@@ -120,6 +127,7 @@ export function MarketplaceLayoutProvider({ children }: { children: ReactNode })
     isDetailPage,
     isCreateOpen,
     savedListingIds,
+    refreshSellerPaymentStatus,
     setIsDetailPage,
     setIsCreateOpen,
     toggleSavedListing,
@@ -147,7 +155,7 @@ export function MarketplaceLayoutProvider({ children }: { children: ReactNode })
       setIsCreateOpen(true);
       if (isDetailPage) router.push("/marketplace");
     },
-  }), [activeCategory, activeView, isCreateOpen, isDetailPage, router, savedListingIds, sellerPaymentError, sellerPaymentStatus, toggleSavedListing]);
+  }), [activeCategory, activeView, isCreateOpen, isDetailPage, refreshSellerPaymentStatus, router, savedListingIds, sellerPaymentError, sellerPaymentStatus, toggleSavedListing]);
 
   return (
     <MarketplaceLayoutContext.Provider value={value}>

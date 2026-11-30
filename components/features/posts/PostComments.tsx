@@ -11,7 +11,7 @@ import {
   Loader2,
   MessageCircle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   commentDraftSchema,
   COMMENT_MAX_LENGTH,

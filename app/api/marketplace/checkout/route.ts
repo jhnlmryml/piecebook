@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import Stripe from "stripe";
 import { checkoutRequestSchema } from "@/lib/form-schemas";
-import { ApiError, apiErrorResponse, json, readJson } from "@/lib/server/api-utils";
+import { ApiError, apiErrorResponse, captureServerException, json, readJson } from "@/lib/server/api-utils";
 import {
   getPublicAppUrl,
   getSellerStripeStatus,
@@ -176,6 +176,10 @@ export async function POST(request: Request) {
       await supabase?.rpc("abandon_marketplace_stripe_order", { requested_order_id: orderId });
     }
     if (isStripeError(error)) {
+      captureServerException(error, "stripe.marketplace.checkout", {
+        stripe_error_type: error.type,
+        stripe_error_code: error.code ?? "unknown",
+      });
       console.error("Stripe Checkout creation failed:", error.type, error.code ?? "unknown", error.requestId ?? "no-request-id");
       return json({ error: { code: "STRIPE_CHECKOUT_FAILED", message: "Could not start secure checkout. Please try again." } }, 502);
     }

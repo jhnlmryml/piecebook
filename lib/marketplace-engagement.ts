@@ -8,6 +8,7 @@ import { broadcastRealtimeChange } from "@/lib/realtime-events";
 
 export type MarketplaceListingComment = Tables<"marketplace_listing_comments">;
 export type MarketplaceListingLike = Tables<"marketplace_listing_likes">;
+export type MarketplaceListingLikeSnapshot = Pick<MarketplaceListingLike, "id" | "user_id">;
 export type MarketplaceMessage = Tables<"message">;
 export type MarketplaceMessageReaction = Tables<"message_reactions">;
 export type MarketplaceMessageWithReactions = MarketplaceMessage & {
@@ -30,7 +31,8 @@ export async function getMarketplaceListingEngagement(
 ): Promise<{
   comments: MarketplaceListingComment[];
   commentCount: number;
-  likes: MarketplaceListingLike[];
+  likes: MarketplaceListingLikeSnapshot[];
+  likeCount: number;
   isLiked: boolean;
   canEngage: boolean;
 }> {
@@ -56,12 +58,11 @@ export async function toggleMarketplaceListingLike(
   listingId: string,
   profileId: string,
   currentlyLiked: boolean,
-): Promise<boolean> {
-  const result = await apiRequest<{ liked: boolean }>(
+): Promise<{ liked: boolean; changed: boolean; likeId: string | null }> {
+  return apiRequest<{ liked: boolean; changed: boolean; likeId: string | null }>(
     `marketplace/listings/${encodeURIComponent(listingId)}/likes`,
     jsonRequest(currentlyLiked ? "DELETE" : "PUT", { profileId }),
   );
-  return result.liked;
 }
 
 export async function createMarketplaceListingComment(

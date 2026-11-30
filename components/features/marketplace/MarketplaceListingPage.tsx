@@ -13,7 +13,7 @@ import {
   ShoppingBag,
   Sparkles,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { checkoutFormSchema } from "@/lib/form-schemas";
 import {
   Drawer,
@@ -34,6 +34,7 @@ import { isValidMarketplaceEmail } from "@/lib/marketplace-email";
 import { SupabaseImageWithFallback } from "@/components/shared/SupabaseImageWithFallback";
 import { requestMarketplaceMessaging } from "@/lib/messaging-events";
 import { useMarketplaceLayout } from "./MarketplaceLayoutContext";
+import { clearSellerStripeStatus, getSellerStripeStatus } from "@/lib/stripe-connect-client";
 import { ListingDetailsView } from "./ListingDetailsView";
 import { MarketplaceListingEngagement } from "./MarketplaceListingEngagement";
 import { ListingCard } from "./ListingCard";
@@ -55,45 +56,7 @@ type MarketplaceListingPageProps = {
   listingId: string;
 };
 
-type SellerPaymentStatus = "loading" | "not_connected" | "incomplete" | "pending" | "connected" | "unavailable";
-
-type SellerPaymentStatusResponse = {
-  status?: Exclude<SellerPaymentStatus, "loading">;
-  error?: { message?: string };
-};
-
-const sellerPaymentStatusCache = new Map<
-  string,
-  { expiresAt: number; promise: Promise<Exclude<SellerPaymentStatus, "loading">> }
->();
-const sellerPaymentStatusCacheDuration = 15_000;
-
-function getSellerPaymentStatus(listingId: string, sellerId: string) {
-  const cacheKey = `${listingId}:${sellerId}`;
-  const cached = sellerPaymentStatusCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.promise;
-
-  const query = new URLSearchParams({ listingId, profileId: sellerId });
-  const promise = fetch(`/api/stripe/connect?${query.toString()}`, { cache: "no-store" })
-    .then(async (response) => {
-      const result = (await response.json()) as SellerPaymentStatusResponse;
-      if (!response.ok || !result.status) {
-        throw new Error(result.error?.message ?? "Could not verify seller payout setup.");
-      }
-      return result.status;
-    })
-    .catch((error: unknown) => {
-      const current = sellerPaymentStatusCache.get(cacheKey);
-      if (current?.promise === promise) sellerPaymentStatusCache.delete(cacheKey);
-      throw error;
-    });
-
-  sellerPaymentStatusCache.set(cacheKey, {
-    expiresAt: Date.now() + sellerPaymentStatusCacheDuration,
-    promise,
-  });
-  return promise;
-}
+type SellerPaymentStatus = "loading" | "not_connected" | "incomplete" | "pending" | "restricted" | "connected" | "unavailable";
 
 function CheckoutPartyCard({
   label,
@@ -179,7 +142,7 @@ export default function MarketplaceListingPage({
   useEffect(() => {
     if (!shouldCheckSellerStatus || !sellerId) return;
     let active = true;
-    void getSellerPaymentStatus(listingId, sellerId)
+    void getSellerStripeStatus(sellerId)
       .then((status) => {
         if (active) {
           setSellerPaymentState({
@@ -209,7 +172,7 @@ export default function MarketplaceListingPage({
         : "loading";
   const retrySellerStatus = () => {
     if (!sellerStatusKey) return;
-    sellerPaymentStatusCache.delete(sellerStatusKey);
+    if (sellerId) clearSellerStripeStatus(sellerId);
     setSellerStatusRetryCount((count) => count + 1);
   };
 
@@ -273,7 +236,9 @@ export default function MarketplaceListingPage({
             </button>
           </>
           )
-        : "Online checkout will be available after the seller finishes Stripe payout setup."
+        : sellerPaymentStatus === "restricted"
+          ? "Online checkout is unavailable while the seller resolves Stripe account restrictions."
+          : "Online checkout will be available after the seller finishes Stripe payout setup."
     : undefined;
   const canViewMessages = !isUserLoading && Boolean(currentUser) && isOwnListing;
   const sellerProfile = allUsers.find((profile) => profile.id === listing.sellerId);

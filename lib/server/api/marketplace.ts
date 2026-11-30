@@ -12,6 +12,7 @@ import {
   marketplaceListingUpdateSchema,
 } from "@/lib/marketplace-validation";
 import type { Tables, TablesInsert } from "@/types/supabase";
+import { mapInBatches } from "@/lib/server/query-batches";
 import {
   ApiError,
   databaseError,
@@ -28,7 +29,6 @@ import { getSellerStripeAccountState, getSupabaseAdminClient } from "@/lib/serve
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 type ListingRow = Tables<"marketplace_listing">;
 type ListingCommentRow = Tables<"marketplace_listing_comments">;
-type ListingLikeRow = Tables<"marketplace_listing_likes">;
 type OrderRow = Tables<"marketplace_orders">;
 type MessageRow = Tables<"message">;
 type MessageReactionRow = Tables<"message_reactions">;
@@ -262,17 +262,36 @@ async function createListing(request: Request) {
 }
 
 async function listListings() {
-  const rows: Array<Omit<ListingRow, "seller_email">> = [];
-  for (let offset = 0; ; offset += 500) {
-    const { data, error } = await getSupabaseClient()
+  const supabase = getSupabaseClient();
+  const listingQuery = () => supabase
       .from("marketplace_listing")
       .select(marketplaceListingPublicColumns)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: true })
-      .range(offset, offset + 499);
-    if (error) databaseError("Could not load marketplace listings", error);
-    rows.push(...data);
-    if (data.length < 500) break;
+  const { data: firstPage, error: firstPageError } = await listingQuery()
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: true })
+    .range(0, 499);
+  if (firstPageError) databaseError("Could not load marketplace listings", firstPageError);
+  const rows: Array<Omit<ListingRow, "seller_email">> = [...firstPage];
+  if (firstPage.length === 500) {
+    const { count, error: countError } = await supabase
+      .from("marketplace_listing")
+      .select("id", { count: "exact", head: true });
+    if (countError) databaseError("Could not count marketplace listings", countError);
+
+    const pageCount = Math.ceil((count ?? firstPage.length) / 500);
+    const laterPages = await mapInBatches(
+      Math.max(0, pageCount - 1),
+      4,
+      (pageIndex) =>
+        listingQuery()
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range((pageIndex + 1) * 500, (pageIndex + 2) * 500 - 1),
+    );
+    for (const page of laterPages) {
+      if (page.error) databaseError("Could not load marketplace listings", page.error);
+      rows.push(...page.data);
+    }
   }
   return json(rows);
 }
@@ -286,6 +305,34 @@ async function getListing(listingId: string) {
   if (error) databaseError("Could not load marketplace listing", error);
   if (!data) notFound("The requested listing was not found.");
   return json(data);
+}
+
+async function listingMessageCards(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const ids = [...new Set(
+    (params.get("ids") ?? "")
+      .split(",")
+      .filter(Boolean)
+      .map((id) => parseQuery(id, uuidSchema)),
+  )];
+  if (ids.length > 100) {
+    throw new ApiError(400, "VALIDATION_ERROR", "At most 100 listing IDs can be requested at once.");
+  }
+  if (ids.length === 0) return json({});
+
+  const { data, error } = await getSupabaseClient()
+    .from("marketplace_listing")
+    .select("id,title,price,location,photos")
+    .in("id", ids);
+  if (error) databaseError("Could not load marketplace listing details", error);
+
+  return json(Object.fromEntries(data.map((row) => [row.id, {
+    id: row.id,
+    title: row.title,
+    price: Number(row.price),
+    location: row.location,
+    image: row.photos?.[0] ?? null,
+  }])));
 }
 
 async function updateListing(request: Request, listingId: string) {
@@ -411,7 +458,7 @@ async function listingEngagement(listingId: string, profileId: string) {
   const [likesResult, commentsResult, listingResult] = await Promise.all([
     supabase
       .from("marketplace_listing_likes")
-      .select("*")
+      .select("id,user_id", { count: "exact" })
       .eq("listing_id", listingId),
     supabase
       .from("marketplace_listing_comments")
@@ -431,12 +478,13 @@ async function listingEngagement(listingId: string, profileId: string) {
   if (listingResult.error) databaseError("Could not check listing availability", listingResult.error);
   if (!listingResult.data) notFound("The requested listing was not found.");
 
-  const likes: ListingLikeRow[] = likesResult.data;
+  const likes = likesResult.data;
   const comments: ListingCommentRow[] = commentsResult.data;
   return json({
     comments: comments.reverse(),
     commentCount: commentsResult.count ?? comments.length,
     likes,
+    likeCount: likesResult.count ?? likes.length,
     isLiked: likes.some((like) => like.user_id === profileId),
     canEngage:
       listingResult.data.status === "sold" ||
@@ -464,23 +512,28 @@ async function setListingLike(request: Request, listingId: string, liked: boolea
     throw new ApiError(409, "LISTING_CLOSED", "This listing no longer accepts likes.");
   }
   const supabase = getSupabaseClient();
+  let likeId: string | null = null;
   if (liked) {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("marketplace_listing_likes")
       .upsert(
         { listing_id: listingId, user_id: profileId },
         { onConflict: "listing_id,user_id", ignoreDuplicates: true },
-      );
+      )
+      .select("id");
     if (error) databaseError("Could not like listing", error);
+    likeId = data?.[0]?.id ?? null;
   } else {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("marketplace_listing_likes")
       .delete()
       .eq("listing_id", listingId)
-      .eq("user_id", profileId);
+      .eq("user_id", profileId)
+      .select("id");
     if (error) databaseError("Could not remove listing like", error);
+    likeId = data?.[0]?.id ?? null;
   }
-  return json({ liked });
+  return json({ liked, changed: likeId !== null, likeId });
 }
 
 async function listListingComments(request: Request, listingId: string) {
@@ -703,16 +756,34 @@ async function archivedEngagement(listingId: string) {
 }
 
 async function listingCounts() {
-  const rows: Array<{ listing_id: string; like_count: number; comment_count: number }> = [];
-  for (let offset = 0; ; offset += 500) {
-    const { data, error } = await getSupabaseClient()
+  const supabase = getSupabaseClient();
+  const countQuery = () => supabase
       .from("marketplace_listing_engagement_counts")
-      .select("*")
-      .order("listing_id", { ascending: true })
-      .range(offset, offset + 499);
-    if (error) databaseError("Could not load listing activity counts", error);
-    rows.push(...data);
-    if (data.length < 500) break;
+      .select("*");
+  const { data: firstPage, error: firstPageError } = await countQuery()
+    .order("listing_id", { ascending: true })
+    .range(0, 499);
+  if (firstPageError) databaseError("Could not load listing activity counts", firstPageError);
+  const rows: Array<{ listing_id: string; like_count: number; comment_count: number }> = [...firstPage];
+  if (firstPage.length === 500) {
+    const { count, error: countError } = await supabase
+      .from("marketplace_listing_engagement_counts")
+      .select("listing_id", { count: "exact", head: true });
+    if (countError) databaseError("Could not count listing activity records", countError);
+
+    const pageCount = Math.ceil((count ?? firstPage.length) / 500);
+    const laterPages = await mapInBatches(
+      Math.max(0, pageCount - 1),
+      4,
+      (pageIndex) =>
+        countQuery()
+          .order("listing_id", { ascending: true })
+          .range((pageIndex + 1) * 500, (pageIndex + 2) * 500 - 1),
+    );
+    for (const page of laterPages) {
+      if (page.error) databaseError("Could not load listing activity counts", page.error);
+      rows.push(...page.data);
+    }
   }
   return json(rows);
 }
@@ -726,6 +797,9 @@ export async function handleMarketplaceApi(
 
   if (path.length === 2 && path[1] === "listing-counts" && method === "GET") {
     return listingCounts();
+  }
+  if (path.length === 2 && path[1] === "listing-message-cards" && method === "GET") {
+    return listingMessageCards(request);
   }
   if (path.length === 2 && path[1] === "orders" && method === "GET") {
     return orderRecords(request);

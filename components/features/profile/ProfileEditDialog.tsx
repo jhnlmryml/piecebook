@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from "react";
 import Image from "next/image";
 import { Loader2, Save, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   profileFieldsSchema,
   profileImageFileSchema,

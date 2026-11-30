@@ -314,6 +314,12 @@ create index if not exists marketplace_listing_category_idx
   on public.marketplace_listing (category);
 create index if not exists marketplace_listing_seller_id_idx
   on public.marketplace_listing (seller_id);
+create index if not exists marketplace_listing_feed_created_id_idx
+  on public.marketplace_listing (created_at desc, id asc);
+create index if not exists marketplace_listing_seller_created_id_idx
+  on public.marketplace_listing (seller_id, created_at desc, id asc);
+create index if not exists marketplace_listing_seller_status_quantity_idx
+  on public.marketplace_listing (seller_id, status, quantity);
 alter table public.marketplace_listing enable row level security;
 revoke all on table public.marketplace_listing from anon, authenticated;
 grant select, insert, update, delete on table public.marketplace_listing to anon, authenticated;
@@ -396,6 +402,10 @@ alter table public.marketplace_listing_comments
   );
 create index if not exists marketplace_listing_comments_listing_created_at_idx
   on public.marketplace_listing_comments (listing_id, created_at asc);
+create index if not exists marketplace_listing_comments_listing_created_id_idx
+  on public.marketplace_listing_comments (listing_id, created_at desc, id desc);
+create index if not exists marketplace_listing_comments_user_created_id_idx
+  on public.marketplace_listing_comments (user_id, created_at desc, id asc);
 alter table public.marketplace_listing_comments enable row level security;
 revoke all on table public.marketplace_listing_comments from anon, authenticated;
 grant select, insert, delete on table public.marketplace_listing_comments to anon, authenticated;
@@ -650,6 +660,10 @@ create index if not exists message_sender_created_at_idx
   on public.message (sender_id, created_at desc);
 create index if not exists message_recipient_created_at_idx
   on public.message (recipient_id, created_at desc);
+create index if not exists message_sender_created_id_idx
+  on public.message (sender_id, created_at asc, id asc);
+create index if not exists message_recipient_created_id_idx
+  on public.message (recipient_id, created_at asc, id asc);
 alter table public.message enable row level security;
 revoke all on table public.message from anon, authenticated;
 grant select, insert on table public.message to anon, authenticated;
@@ -767,6 +781,10 @@ create index if not exists marketplace_orders_buyer_created_at_idx
   on public.marketplace_orders (buyer_id, created_at desc);
 create index if not exists marketplace_orders_seller_created_at_idx
   on public.marketplace_orders (seller_id, created_at desc);
+create index if not exists marketplace_orders_buyer_created_id_idx
+  on public.marketplace_orders (buyer_id, created_at desc, id asc);
+create index if not exists marketplace_orders_seller_created_id_idx
+  on public.marketplace_orders (seller_id, created_at desc, id asc);
 create index if not exists marketplace_orders_source_listing_idx
   on public.marketplace_orders (source_listing_id);
 alter table public.marketplace_orders enable row level security;
@@ -1239,6 +1257,8 @@ create table if not exists public.marketplace_seller_stripe_accounts (
 );
 create index if not exists marketplace_seller_stripe_accounts_seller_idx
   on public.marketplace_seller_stripe_accounts (seller_id);
+create index if not exists marketplace_seller_stripe_accounts_seller_updated_idx
+  on public.marketplace_seller_stripe_accounts (seller_id, updated_at desc);
 alter table public.marketplace_seller_stripe_accounts enable row level security;
 revoke all on table public.marketplace_seller_stripe_accounts from public, anon, authenticated;
 grant all on table public.marketplace_seller_stripe_accounts to service_role;

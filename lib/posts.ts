@@ -1,6 +1,6 @@
 import type { Tables, TablesInsert } from "@/types/supabase";
 import { imageFileSchema, wallPostPayloadSchema } from "@/lib/form-schemas";
-import { apiRequest, jsonRequest } from "@/lib/api-client";
+import { apiRequest, apiRequestUnshared, jsonRequest } from "@/lib/api-client";
 import { broadcastRealtimeChange } from "@/lib/realtime-events";
 
 export type WallPost = Tables<"posts">;
@@ -11,6 +11,16 @@ export type WallPostFeedItem = WallPost & {
 export const POST_IMAGE_BUCKET = "post-images";
 export const WALL_POST_LIMIT = 50;
 let wallPostsRequest: Promise<WallPostFeedItem[]> | null = null;
+let wallPostsRequestGeneration = -1;
+let wallPostsRequestIsForced = false;
+let wallPostsCache: { value: WallPostFeedItem[]; expiresAt: number } | null = null;
+let wallPostsGeneration = 0;
+const wallPostsCacheDuration = 15_000;
+
+export function invalidateWallPosts() {
+  wallPostsGeneration += 1;
+  wallPostsCache = null;
+}
 
 export async function uploadPostImage(file: File, profileId: string) {
   const validation = imageFileSchema.safeParse(file);
@@ -37,12 +47,35 @@ export async function removePostImages(
   );
 }
 
-export function getWallPosts(): Promise<WallPostFeedItem[]> {
-  if (wallPostsRequest) return wallPostsRequest;
-  wallPostsRequest = apiRequest<WallPostFeedItem[]>("posts").finally(() => {
-    wallPostsRequest = null;
-  });
-  return wallPostsRequest;
+export function getWallPosts(forceRefresh = false): Promise<WallPostFeedItem[]> {
+  if (!forceRefresh && wallPostsCache && wallPostsCache.expiresAt > Date.now()) {
+    return Promise.resolve(wallPostsCache.value);
+  }
+  if (
+    wallPostsRequest &&
+    wallPostsRequestGeneration === wallPostsGeneration &&
+    (!forceRefresh || wallPostsRequestIsForced)
+  ) {
+    return wallPostsRequest;
+  }
+
+  const requestGeneration = wallPostsGeneration;
+  const request = (forceRefresh
+    ? apiRequestUnshared<WallPostFeedItem[]>("posts")
+    : apiRequest<WallPostFeedItem[]>("posts"))
+    .then((posts) => {
+      if (requestGeneration === wallPostsGeneration) {
+        wallPostsCache = { value: posts, expiresAt: Date.now() + wallPostsCacheDuration };
+      }
+      return posts;
+    })
+    .finally(() => {
+      if (wallPostsRequest === request) wallPostsRequest = null;
+    });
+  wallPostsRequest = request;
+  wallPostsRequestGeneration = requestGeneration;
+  wallPostsRequestIsForced = forceRefresh;
+  return request;
 }
 
 export async function createWallPost(
@@ -54,7 +87,9 @@ export async function createWallPost(
       validation.error.issues[0]?.message ?? "Post details are invalid.",
     );
   }
-  return apiRequest<WallPost>("posts", jsonRequest("POST", validation.data));
+  const createdPost = await apiRequest<WallPost>("posts", jsonRequest("POST", validation.data));
+  invalidateWallPosts();
+  return createdPost;
 }
 
 export async function togglePostLike(
@@ -66,6 +101,7 @@ export async function togglePostLike(
     `posts/${encodeURIComponent(postId)}/likes`,
     jsonRequest(currentlyLiked ? "DELETE" : "PUT", { profileId: userId }),
   );
+  invalidateWallPosts();
   broadcastRealtimeChange({
     table: "posts",
     eventType: "UPDATE",
@@ -79,8 +115,10 @@ export async function deleteWallPost(
   postId: string,
   profileId: string,
 ): Promise<{ cleanupWarning: string | null }> {
-  return apiRequest<{ cleanupWarning: string | null }>(
+  const result = await apiRequest<{ cleanupWarning: string | null }>(
     `posts/${encodeURIComponent(postId)}?profileId=${encodeURIComponent(profileId)}`,
     { method: "DELETE" },
   );
+  invalidateWallPosts();
+  return result;
 }

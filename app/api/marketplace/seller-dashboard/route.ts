@@ -1,24 +1,31 @@
 import { connection } from "next/server";
 import { ApiError, apiErrorResponse, databaseError, json, requireUuid } from "@/lib/server/api-utils";
+import { mapInBatches } from "@/lib/server/query-batches";
 import { getSellerStripeAccountState, getSupabaseAdminClient } from "@/lib/server/stripe-marketplace";
 
 const pageSize = 500;
 
 async function loadSellerListingMetrics(profileId: string) {
   const supabase = getSupabaseAdminClient();
-  const listings: Array<{ status: string; quantity: number }> = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase
+  const [activeResult, soldResult] = await Promise.all([
+    supabase
       .from("marketplace_listing")
-      .select("status,quantity")
+      .select("id", { count: "exact", head: true })
       .eq("seller_id", profileId)
-      .order("id", { ascending: true })
-      .range(offset, offset + pageSize - 1);
-    if (error) databaseError("Could not load seller listings", error);
-    listings.push(...data);
-    if (data.length < pageSize) break;
-  }
-  return listings;
+      .eq("status", "available")
+      .gt("quantity", 0),
+    supabase
+      .from("marketplace_listing")
+      .select("id", { count: "exact", head: true })
+      .eq("seller_id", profileId)
+      .eq("status", "sold"),
+  ]);
+  if (activeResult.error) databaseError("Could not count active seller listings", activeResult.error);
+  if (soldResult.error) databaseError("Could not count sold seller listings", soldResult.error);
+  return {
+    activeListings: activeResult.count ?? 0,
+    soldListings: soldResult.count ?? 0,
+  };
 }
 
 async function loadRecentSellerListings(profileId: string) {
@@ -43,7 +50,7 @@ async function loadRecentSellerListings(profileId: string) {
 
 async function loadSellerOrders(profileId: string) {
   const supabase = getSupabaseAdminClient();
-  const orders: Array<{
+  type SellerOrder = {
     id: string;
     listing_title: string;
     listing_photos: string[];
@@ -54,18 +61,38 @@ async function loadSellerOrders(profileId: string) {
     total_price: number;
     payment_status: string;
     created_at: string;
-  }> = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await supabase
+  };
+  const orderQuery = () => supabase
       .from("marketplace_orders")
       .select("id,listing_title,listing_photos,buyer_name,buyer_location,quantity,unit_price,total_price,payment_status,created_at")
-      .eq("seller_id", profileId)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: true })
-      .range(offset, offset + pageSize - 1);
-    if (error) databaseError("Could not load seller orders", error);
-    orders.push(...data);
-    if (data.length < pageSize) break;
+      .eq("seller_id", profileId);
+  const { data: firstPage, error: firstPageError } = await orderQuery()
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: true })
+    .range(0, pageSize - 1);
+  if (firstPageError) databaseError("Could not load seller orders", firstPageError);
+  const orders: SellerOrder[] = [...firstPage];
+  if (firstPage.length === pageSize) {
+    const { count, error: countError } = await supabase
+      .from("marketplace_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("seller_id", profileId);
+    if (countError) databaseError("Could not count seller orders", countError);
+
+    const pageCount = Math.ceil((count ?? firstPage.length) / pageSize);
+    const laterPages = await mapInBatches(
+      Math.max(0, pageCount - 1),
+      4,
+      (pageIndex) =>
+        orderQuery()
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range((pageIndex + 1) * pageSize, (pageIndex + 2) * pageSize - 1),
+    );
+    for (const page of laterPages) {
+      if (page.error) databaseError("Could not load seller orders", page.error);
+      orders.push(...page.data);
+    }
   }
   return orders;
 }
@@ -93,12 +120,6 @@ export async function GET(request: Request) {
       loadRecentSellerListings(profileId),
       loadSellerOrders(profileId),
     ]);
-    let activeListings = 0;
-    let soldListings = 0;
-    for (const listing of listingMetrics) {
-      if (listing.status === "available" && listing.quantity > 0) activeListings += 1;
-      if (listing.status === "sold") soldListings += 1;
-    }
     let completedSales = 0;
     let verifiedSales = 0;
     let pendingOrders = 0;
@@ -110,8 +131,8 @@ export async function GET(request: Request) {
       if (order.payment_status === "pending") pendingOrders += 1;
     }
     const metrics = {
-      activeListings,
-      soldListings,
+      activeListings: listingMetrics.activeListings,
+      soldListings: listingMetrics.soldListings,
       totalOrders: orders.length,
       totalSales: completedSales,
       verifiedSales,

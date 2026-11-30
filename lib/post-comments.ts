@@ -2,6 +2,7 @@ import type { Tables, TablesInsert } from "@/types/supabase";
 import { commentPayloadSchema } from "@/lib/form-schemas";
 import { apiRequest, jsonRequest } from "@/lib/api-client";
 import { broadcastRealtimeChange } from "@/lib/realtime-events";
+import { invalidateWallPosts } from "@/lib/posts";
 
 export type PostComment = Tables<"post_comments">;
 export const POST_COMMENT_PAGE_SIZE = 20;
@@ -44,6 +45,7 @@ export async function createPostComment(
     `posts/${encodeURIComponent(comment.post_id)}/comments`,
     jsonRequest("POST", { ...comment, ...validation.data }),
   );
+  invalidateWallPosts();
   broadcastRealtimeChange({
     table: "post_comments",
     eventType: "INSERT",
@@ -62,6 +64,7 @@ export async function deletePostComment(
     `posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}?profileId=${encodeURIComponent(profileId)}`,
     { method: "DELETE" },
   );
+  invalidateWallPosts();
   broadcastRealtimeChange({
     table: "post_comments",
     eventType: "DELETE",

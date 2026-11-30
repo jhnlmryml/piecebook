@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { BadgeCheck, CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useMarketplaceLayout, type SellerPaymentStatus } from "./MarketplaceLayoutContext";
 
-type PayoutStatus = "not_connected" | "incomplete" | "pending" | "connected" | "unavailable";
+type PayoutStatus = Exclude<SellerPaymentStatus, "loading">;
 
 type PayoutResponse = {
   status: PayoutStatus;
@@ -21,57 +22,20 @@ export function MarketplaceSellerPayoutCard({
   listingId?: string;
   profileId: string;
 }) {
-  const statusKey = `${listingId ?? "profile"}:${profileId}`;
-  const [payoutState, setPayoutState] = useState<{
-    key: string;
-    status: PayoutStatus;
-    error: string | null;
-  }>({ key: "", status: "unavailable", error: null });
-  const status = payoutState.key === statusKey ? payoutState.status : "loading";
-  const error = payoutState.key === statusKey ? payoutState.error : null;
+  const { sellerPaymentStatus, sellerPaymentError, refreshSellerPaymentStatus } = useMarketplaceLayout();
+  const status: SellerPaymentStatus = sellerPaymentStatus;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error = actionError ?? sellerPaymentError;
   const [isConnecting, setIsConnecting] = useState(false);
 
-  const loadStatus = useCallback(async () => {
-    const query = new URLSearchParams({ profileId });
-    if (listingId) query.set("listingId", listingId);
-    const response = await fetch(`/api/stripe/connect?${query.toString()}`, { cache: "no-store" });
-    const result = (await response.json()) as PayoutResponse;
-    if (!response.ok) throw new Error(result.error?.message ?? "Could not check Stripe payout status.");
-    return result;
-  }, [listingId, profileId]);
-
   const refreshStatus = async () => {
-    try {
-      const result = await loadStatus();
-      setPayoutState({ key: statusKey, status: result.status, error: null });
-    } catch (statusError) {
-      setPayoutState({
-        key: statusKey,
-        status: "unavailable",
-        error: statusError instanceof Error ? statusError.message : "Could not check Stripe payout status.",
-      });
-    }
+    await refreshSellerPaymentStatus();
   };
-
-  useEffect(() => {
-    let active = true;
-    void loadStatus().then((result) => {
-      if (active) setPayoutState({ key: statusKey, status: result.status, error: null });
-    }).catch((statusError: unknown) => {
-      if (active) {
-        setPayoutState({
-          key: statusKey,
-          status: "unavailable",
-          error: statusError instanceof Error ? statusError.message : "Could not check Stripe payout status.",
-        });
-      }
-    });
-    return () => { active = false; };
-  }, [loadStatus, statusKey]);
 
   const connect = async () => {
     if (isConnecting || status === "connected") return;
     setIsConnecting(true);
+    setActionError(null);
     try {
       const response = await fetch("/api/stripe/connect", {
         method: "POST",
@@ -84,13 +48,10 @@ export function MarketplaceSellerPayoutCard({
         window.location.assign(result.url);
         return;
       }
-      setPayoutState({ key: statusKey, status: result.status, error: null });
+      await refreshSellerPaymentStatus();
     } catch (connectError) {
-      setPayoutState({
-        key: statusKey,
-        status: status === "loading" ? "unavailable" : status,
-        error: connectError instanceof Error ? connectError.message : "Could not start Stripe onboarding.",
-      });
+      setActionError(connectError instanceof Error ? connectError.message : "Could not start Stripe onboarding.");
+      await refreshSellerPaymentStatus();
     } finally {
       setIsConnecting(false);
     }
@@ -101,6 +62,7 @@ export function MarketplaceSellerPayoutCard({
     not_connected: "Connect a Stripe Express account to accept online payments.",
     incomplete: "Finish the Stripe onboarding steps to make this listing purchasable.",
     pending: "Stripe is reviewing your details. Buyers can pay once charges and payouts are enabled.",
+    restricted: "Stripe has restricted this account. Continue onboarding in Stripe or contact Stripe support to resolve the issue.",
     connected: "Connected. This listing can accept payments through Stripe Checkout.",
     unavailable: "Stripe payout status is unavailable right now.",
   } satisfies Record<PayoutStatus | "loading", string>;

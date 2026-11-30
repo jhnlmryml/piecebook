@@ -7,7 +7,7 @@ import type { Database, Json, Tables } from "@/types/supabase";
 let stripeClient: Stripe | undefined;
 let supabaseAdminClient: SupabaseClient<Database> | undefined;
 
-export type SellerStripeStatus = "not_connected" | "incomplete" | "pending" | "connected" | "unavailable";
+export type SellerStripeStatus = "not_connected" | "incomplete" | "pending" | "restricted" | "connected" | "unavailable";
 export type SellerStripeAccount = Tables<"marketplace_seller_stripe_accounts">;
 type SellerStripeAccountLookup = Pick<SellerStripeAccount, "seller_email" | "stripe_account_id">;
 export type SellerStripeProfile = Pick<
@@ -19,6 +19,7 @@ export type SellerStripeAccountSnapshot = {
   detailsSubmitted: boolean;
   chargesEnabled: boolean;
   payoutsEnabled: boolean;
+  restricted: boolean;
   capabilities: Json;
 };
 
@@ -60,6 +61,9 @@ export function toSellerStripeAccountSnapshot(account: Stripe.V2.Core.Account): 
     detailsSubmitted,
     chargesEnabled: cardPaymentsStatus === "active",
     payoutsEnabled: payoutsStatus === "active",
+    restricted: account.closed === true || [cardPaymentsStatus, payoutsStatus].some(
+      (status) => status === "restricted" || status === "rejected" || status === "unsupported",
+    ),
     capabilities: {
       card_payments: cardPaymentsStatus ?? "pending",
       stripe_balance: { payouts: payoutsStatus ?? "pending" },
@@ -68,6 +72,7 @@ export function toSellerStripeAccountSnapshot(account: Stripe.V2.Core.Account): 
 }
 
 export function getSellerStripeStatus(account: SellerStripeAccountSnapshot): SellerStripeStatus {
+  if (account.restricted) return "restricted";
   if (!account.detailsSubmitted) return "incomplete";
   if (account.chargesEnabled && account.payoutsEnabled) {
     return "connected";
@@ -75,7 +80,7 @@ export function getSellerStripeStatus(account: SellerStripeAccountSnapshot): Sel
   return "pending";
 }
 
-export async function syncSellerStripeAccount(
+async function persistSellerStripeAccount(
   sellerEmail: string,
   sellerId: string,
   stripeAccount: SellerStripeAccountSnapshot,
@@ -121,7 +126,35 @@ export async function syncSellerStripeAccount(
   return data;
 }
 
-export async function getSellerStripeAccountState(profileId: string, fallbackEmail?: string | null) {
+const pendingSellerSyncs = new Map<string, Promise<SellerStripeAccount>>();
+
+export function syncSellerStripeAccount(
+  sellerEmail: string,
+  sellerId: string,
+  stripeAccount: SellerStripeAccountSnapshot,
+  knownAccount?: SellerStripeAccountLookup,
+) {
+  const statusKey = [
+    stripeAccount.id,
+    stripeAccount.detailsSubmitted,
+    stripeAccount.chargesEnabled,
+    stripeAccount.payoutsEnabled,
+    stripeAccount.restricted,
+    JSON.stringify(stripeAccount.capabilities),
+  ].join(":");
+  const key = `${sellerId}:${statusKey}`;
+  const pending = pendingSellerSyncs.get(key);
+  if (pending) return pending;
+
+  const request = persistSellerStripeAccount(sellerEmail, sellerId, stripeAccount, knownAccount)
+    .finally(() => {
+      if (pendingSellerSyncs.get(key) === request) pendingSellerSyncs.delete(key);
+    });
+  pendingSellerSyncs.set(key, request);
+  return request;
+}
+
+async function loadSellerStripeAccountState(profileId: string, fallbackEmail?: string | null) {
   const supabase = getSupabaseAdminClient();
   const [profileResult, accountResult] = await Promise.all([
     supabase
@@ -195,6 +228,24 @@ export async function getSellerStripeAccountState(profileId: string, fallbackEma
     chargesEnabled: snapshot.chargesEnabled,
     payoutsEnabled: snapshot.payoutsEnabled,
   };
+}
+
+type SellerStripeAccountState = Awaited<ReturnType<typeof loadSellerStripeAccountState>>;
+const pendingSellerStates = new Map<string, Promise<SellerStripeAccountState>>();
+
+export function getSellerStripeAccountState(
+  profileId: string,
+  fallbackEmail?: string | null,
+): Promise<SellerStripeAccountState> {
+  const key = `${profileId}:${normalizeSellerEmail(fallbackEmail) ?? ""}`;
+  const pending = pendingSellerStates.get(key);
+  if (pending) return pending;
+
+  const request = loadSellerStripeAccountState(profileId, fallbackEmail).finally(() => {
+    if (pendingSellerStates.get(key) === request) pendingSellerStates.delete(key);
+  });
+  pendingSellerStates.set(key, request);
+  return request;
 }
 
 export function getPublicAppUrl(request: Request) {

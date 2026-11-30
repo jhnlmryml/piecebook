@@ -1,4 +1,17 @@
 import { z, type ZodType } from "zod";
+import * as Sentry from "@sentry/nextjs";
+
+export function captureServerException(
+  error: unknown,
+  operation: string,
+  tags: Record<string, string> = {},
+) {
+  Sentry.withScope((scope) => {
+    scope.setTag("piecebook.operation", operation);
+    for (const [key, value] of Object.entries(tags)) scope.setTag(key, value);
+    Sentry.captureException(error);
+  });
+}
 
 export class ApiError extends Error {
   constructor(
@@ -39,6 +52,9 @@ export function apiErrorResponse(error: unknown): Response {
     "Unhandled API request error:",
     error instanceof Error ? error.message : "Unknown server error.",
   );
+  captureServerException(error, "api.request", {
+    error_type: error instanceof Error ? error.name : "unknown",
+  });
   return json(
     {
       error: {
@@ -111,6 +127,9 @@ export function databaseError(
   error: { code?: string; message: string },
 ): never {
   console.error(`${context}:`, error.code ?? "UNKNOWN", error.message);
+  captureServerException(error, "supabase.query", {
+    database_error_code: error.code ?? "unknown",
+  });
   if (error.code === "23505" || error.code === "P0001") {
     throw new ApiError(409, "CONFLICT", "The request conflicts with current data.");
   }

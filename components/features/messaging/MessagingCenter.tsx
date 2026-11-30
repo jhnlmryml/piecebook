@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from "react";
 import { ArrowLeft, MessageCircle } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   messageDraftSchema,
   messageEditSchema,
@@ -51,7 +51,7 @@ import {
 import { toggleMarketplaceMessageReaction } from "@/lib/marketplace-engagement";
 import { subscribeToRealtimeChanges } from "@/lib/realtime-events";
 import {
-  getMarketplaceMessageListing,
+  getMarketplaceMessageListings,
   getMarketplaceOrderRecord,
   type MarketplaceOrder,
 } from "@/components/features/marketplace/marketplace-data";
@@ -282,28 +282,25 @@ export function MessagingCenter() {
     const listingIds = new Set(
       messages.flatMap((message) => (message.listing_id ? [message.listing_id] : [])),
     );
-    for (const listingId of listingIds) {
-      if (
-        marketplaceListings[listingId] !== undefined ||
-        requestedMarketplaceListingsRef.current.has(listingId)
-      ) {
-        continue;
-      }
+    const missingListingIds = [...listingIds].filter((listingId) =>
+      marketplaceListings[listingId] === undefined &&
+      !requestedMarketplaceListingsRef.current.has(listingId),
+    );
+    if (missingListingIds.length === 0) return;
 
-      requestedMarketplaceListingsRef.current.add(listingId);
-      void getMarketplaceMessageListing(listingId)
-        .then((listing) => {
-          setMarketplaceListings((current) => ({ ...current, [listingId]: listing }));
-        })
-        .catch((loadError: unknown) => {
-          requestedMarketplaceListingsRef.current.delete(listingId);
-          toast.error(
-            loadError instanceof Error
-              ? loadError.message
-              : "Could not load marketplace listing details.",
-          );
-        });
-    }
+    missingListingIds.forEach((listingId) => requestedMarketplaceListingsRef.current.add(listingId));
+    void getMarketplaceMessageListings(missingListingIds)
+      .then((listings) => {
+        setMarketplaceListings((current) => ({ ...current, ...listings }));
+      })
+      .catch((loadError: unknown) => {
+        missingListingIds.forEach((listingId) => requestedMarketplaceListingsRef.current.delete(listingId));
+        toast.error(
+          loadError instanceof Error
+            ? loadError.message
+            : "Could not load marketplace listing details.",
+        );
+      });
   }, [marketplaceListings, messages]);
 
   useEffect(() => {

@@ -25,7 +25,7 @@ function getAllowedMethods(path: string[]): Method[] | null {
   }
   if (path[0] === "uploads" && path.length === 2) return ["POST", "DELETE"];
   if (path[0] === "marketplace") {
-    if (path.length === 2 && ["orders", "listing-counts"].includes(path[1])) {
+    if (path.length === 2 && ["orders", "listing-counts", "listing-message-cards"].includes(path[1])) {
       return ["GET"];
     }
     if (path.length === 2 && path[1] === "listings") return ["GET", "POST"];

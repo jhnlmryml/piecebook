@@ -12,7 +12,7 @@ import {
   Loader2,
   MessageCircle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   commentDraftSchema,
   COMMENT_MAX_LENGTH,
@@ -79,6 +79,12 @@ export function MarketplaceListingEngagement({
   const refreshSequence = useRef(0);
   const liveChangeVersion = useRef(0);
   const likeIdsRef = useRef(new Set<string>());
+  const pendingLikeChangeRef = useRef<{
+    eventType: "INSERT" | "DELETE";
+    profileId: string;
+    receivedIds: Set<string>;
+  } | null>(null);
+  const ignoredLikeRealtimeEventsRef = useRef(new Set<string>());
   const knownCommentIdsRef = useRef(new Set<string>());
   const deletedCommentIdsRef = useRef(new Set<string>());
   const completedCommentExitsRef = useRef(new Set<string>());
@@ -151,7 +157,7 @@ export function MarketplaceListingEngagement({
         return [...merged.values()].sort(compareComments);
       });
       setCommentCount(engagement.commentCount);
-      setLikeCount(engagement.likes.length);
+      setLikeCount(engagement.likeCount);
       setIsLiked(engagement.isLiked);
       setServerAllowsEngagement(engagement.canEngage);
       loadedEngagementKeyRef.current = nextKey;
@@ -195,10 +201,26 @@ export function MarketplaceListingEngagement({
           return;
         }
 
+        const isInsert = change.eventType === "INSERT";
+        const eventKey = `${change.eventType}:${record.id}`;
+        const updateLikeIds = () => {
+          if (isInsert) likeIdsRef.current.add(record.id);
+          else likeIdsRef.current.delete(record.id);
+        };
+
         if (change.eventType === "INSERT") {
           if (!record.id || likeIdsRef.current.has(record.id)) return;
           liveChangeVersion.current += 1;
           likeIdsRef.current.add(record.id);
+          if (ignoredLikeRealtimeEventsRef.current.delete(eventKey)) return;
+          const pending = pendingLikeChangeRef.current;
+          if (
+            record.user_id === pending?.profileId &&
+            pending.eventType === change.eventType
+          ) {
+            pending.receivedIds.add(record.id);
+            return;
+          }
           setLikeCount((count) => count + 1);
           if (record.user_id === profileId) setIsLiked(true);
           return;
@@ -207,7 +229,16 @@ export function MarketplaceListingEngagement({
         if (change.eventType === "DELETE") {
           if (!record.id || !likeIdsRef.current.has(record.id)) return;
           liveChangeVersion.current += 1;
-          likeIdsRef.current.delete(record.id);
+          updateLikeIds();
+          if (ignoredLikeRealtimeEventsRef.current.delete(eventKey)) return;
+          const pending = pendingLikeChangeRef.current;
+          if (
+            record.user_id === pending?.profileId &&
+            pending.eventType === change.eventType
+          ) {
+            pending.receivedIds.add(record.id);
+            return;
+          }
           setLikeCount((count) => Math.max(0, count - 1));
           if (record.user_id === profileId) setIsLiked(false);
         }
@@ -293,16 +324,55 @@ export function MarketplaceListingEngagement({
 
   async function handleLike() {
     if (!currentUser || isLiking || !canEngage) return;
+    const wasLiked = isLiked;
+    const nextLiked = !wasLiked;
+    const pendingChange = {
+      eventType: nextLiked ? ("INSERT" as const) : ("DELETE" as const),
+      profileId: currentUser.id,
+      receivedIds: new Set<string>(),
+    };
+    pendingLikeChangeRef.current = pendingChange;
+    liveChangeVersion.current += 1;
+    setIsLiked(nextLiked);
+    setLikeCount((count) => Math.max(0, count + (nextLiked ? 1 : -1)));
     setIsLiking(true);
     try {
-      const nextLiked = await toggleMarketplaceListingLike(
+      const result = await toggleMarketplaceListingLike(
         listingId,
         currentUser.id,
-        isLiked,
+        wasLiked,
       );
-      setIsLiked(nextLiked);
-      setLikeCount((count) => Math.max(0, count + (nextLiked ? 1 : -1)));
+      if (pendingLikeChangeRef.current === pendingChange) {
+        pendingLikeChangeRef.current = null;
+      }
+      setIsLiked(result.liked);
+
+      if (!result.changed) {
+        void refreshEngagement();
+      } else {
+        const seenLikeId = result.likeId && pendingChange.receivedIds.has(result.likeId)
+          ? result.likeId
+          : null;
+        for (const receivedId of pendingChange.receivedIds) {
+          if (receivedId !== seenLikeId) {
+            setLikeCount((count) =>
+              Math.max(0, count + (nextLiked ? 1 : -1)),
+            );
+          }
+        }
+        if (result.likeId && !seenLikeId) {
+          ignoredLikeRealtimeEventsRef.current.add(
+            `${pendingChange.eventType}:${result.likeId}`,
+          );
+        }
+      }
     } catch (error) {
+      if (pendingLikeChangeRef.current === pendingChange) {
+        pendingLikeChangeRef.current = null;
+      }
+      setIsLiked(wasLiked);
+      setLikeCount((count) => Math.max(0, count + (wasLiked ? 1 : -1)));
+      if (pendingChange.receivedIds.size > 0) void refreshEngagement();
       toast.error(
         error instanceof Error ? error.message : "Could not update listing like.",
       );
