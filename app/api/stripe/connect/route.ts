@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { connection } from "next/server";
 import { z } from "zod";
-import { ApiError, apiErrorResponse, captureServerException, json, readJson, requireUuid } from "@/lib/server/api-utils";
+import { ApiError, apiErrorResponse, json, readJson, requireUuid } from "@/lib/server/api-utils";
 import {
   getPublicAppUrl,
   getSellerStripeAccountState,
@@ -23,10 +23,6 @@ function stripeConnectErrorResponse(error: unknown, operation: "status" | "onboa
     console.error(`Stripe Connect ${operation} failed:`, error.name, message);
 
     if (/seller(?:'s)? Stripe account/i.test(message)) {
-      captureServerException(error, `stripe.connect.${operation}`, {
-        error_type: error.name,
-        failure_area: "seller_account_storage",
-      });
       return json(
         {
           error: {
@@ -45,10 +41,6 @@ function stripeConnectErrorResponse(error: unknown, operation: "status" | "onboa
       message.includes("NEXT_PUBLIC_APP_URL") ||
       message.includes("STRIPE_CONNECT_ACCOUNT_COUNTRY")
     ) {
-      captureServerException(error, `stripe.connect.${operation}`, {
-        error_type: error.name,
-        failure_area: "server_configuration",
-      });
       return json(
         {
           error: {
@@ -107,10 +99,6 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     if (isStripeError(error)) {
-      captureServerException(error, "stripe.connect.status", {
-        stripe_error_type: error.type,
-        stripe_error_code: error.code ?? "unknown",
-      });
       console.error("Could not verify the connected seller account:", error.type, error.code ?? "unknown", error.statusCode ?? "no-status", error.requestId ?? "no-request-id");
       return json({ error: { code: "STRIPE_STATUS_UNAVAILABLE", message: "Seller payout status is temporarily unavailable." } }, 503);
     }
@@ -191,10 +179,6 @@ export async function POST(request: Request) {
     return json({ status, url: link.url }, 201);
   } catch (error) {
     if (isStripeError(error)) {
-      captureServerException(error, "stripe.connect.onboarding", {
-        stripe_error_type: error.type,
-        stripe_error_code: error.code ?? "unknown",
-      });
       console.error("Stripe Connect onboarding failed:", error.type, error.code ?? "unknown", error.param ?? "no-param", error.statusCode ?? "no-status", error.requestId ?? "no-request-id");
       const message = error.code === "account_creation_losses_collector_unavailable"
         ? "Stripe has not enabled this platform to take responsibility for Express account losses. Complete Connect platform activation in the Stripe Dashboard, then retry."

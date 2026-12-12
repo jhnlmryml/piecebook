@@ -61,19 +61,12 @@ model and do not establish authenticated user ownership.
 | `STRIPE_CONNECT_ACCOUNT_COUNTRY` | Optional | Two-letter seller account country; defaults to `US` |
 | `GMAIL_USER` | Optional | Gmail account used for paid-order notifications |
 | `GMAIL_APP_PASSWORD` | Optional | Gmail app password for SMTP |
-| `NEXT_PUBLIC_SENTRY_DSN` | Optional | Sentry project DSN for browser and server error monitoring |
-| `SENTRY_ORG` | Optional | Sentry organization slug for source map uploads during builds |
-| `SENTRY_PROJECT` | Optional | Sentry project slug for source map uploads during builds |
-| `SENTRY_AUTH_TOKEN` | Optional | Build token for uploading source maps; keep server-only |
 
 Stripe Checkout collects the buyer email and sends order notifications after
 the verified webhook finalizes payment. Sellers must have an email on their
 marketplace listing before connecting payouts.
 Never put a Supabase service-role key or other server secret in a `NEXT_PUBLIC_`
 variable. The example environment file contains placeholders only.
-To enable Sentry, create a Sentry project and set its DSN as
-`NEXT_PUBLIC_SENTRY_DSN`. Source map uploads are enabled when all three
-`SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_AUTH_TOKEN` values are configured.
 
 ## Useful commands
 
