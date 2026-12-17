@@ -4,6 +4,7 @@ import ProfileCard from "@/components/features/profile/ProfileCard";
 import { useProfile } from "@/context/ProfileContext";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { requestDirectMessage } from "@/lib/messaging-events";
 import { ProfileActivity } from "@/components/features/profile/ProfileActivity";
 
@@ -14,9 +15,10 @@ type ProfilePageProps = {
 export default function ProfilePage({
   profileUserId,
 }: ProfilePageProps) {
-  const { currentUser, allUsers, isLoading } = useProfile();
-  const profileUser =
-    allUsers.find((user) => user.id === profileUserId) ?? currentUser;
+  const { currentUser, allUsers, isLoading, profileError, reloadProfiles } = useProfile();
+  const profileUser = profileUserId
+    ? allUsers.find((user) => user.id === profileUserId) ?? null
+    : currentUser;
 
   if (!isLoading && !profileUser) {
     return (
@@ -28,9 +30,10 @@ export default function ProfilePage({
             </div>
             <EmptyTitle>No profile found</EmptyTitle>
             <EmptyDescription>
-              No profiles are available. Add a profile to the public.users table in Supabase.
+              {profileError ?? "This profile is unavailable."}
             </EmptyDescription>
           </EmptyHeader>
+          {profileError && <Button type="button" variant="outline" onClick={reloadProfiles}>Try again</Button>}
         </Empty>
       </main>
     );

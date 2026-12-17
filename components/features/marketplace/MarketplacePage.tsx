@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SubmitEvent } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -198,7 +200,7 @@ export default function MarketplacePage() {
         photoFiles: newPhotos.map(({ file }) => file),
       });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not publish this listing.");
+      toast.error(publicErrorMessage(error, "Could not publish this listing."));
       setIsPublishing(false);
       return;
     }

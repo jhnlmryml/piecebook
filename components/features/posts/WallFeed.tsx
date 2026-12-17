@@ -11,6 +11,7 @@ import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { Ellipsis, Heart, Loader2, MessageCircle, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { publicErrorMessage } from "@/lib/public-error";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { PostComposer } from "@/components/features/posts/PostComposer";
@@ -117,8 +118,7 @@ export default function WallFeed({
       });
     } catch (error) {
       if (requestId !== postsLoadRequestId.current) return;
-      const message =
-        error instanceof Error ? error.message : "Could not load wall posts.";
+      const message = publicErrorMessage(error, "Could not load wall posts. Please try again.");
       setLoadError(message);
     } finally {
       if (requestId === postsLoadRequestId.current) setIsLoading(false);
@@ -211,9 +211,7 @@ export default function WallFeed({
       })
       .catch((error: unknown) => {
         if (!isCurrent || requestId !== postsLoadRequestId.current) return;
-        setLoadError(
-          error instanceof Error ? error.message : "Could not load wall posts.",
-        );
+        setLoadError(publicErrorMessage(error, "Could not load wall posts. Please try again."));
       })
       .finally(() => {
         if (isCurrent && requestId === postsLoadRequestId.current) setIsLoading(false);
@@ -286,7 +284,7 @@ export default function WallFeed({
       );
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not update the like.",
+        publicErrorMessage(error, "Could not update the like."),
       );
     } finally {
       setLikingPostIds((ids) => ids.filter((id) => id !== post.id));
@@ -316,7 +314,7 @@ export default function WallFeed({
       toast.success("Post deleted.");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not delete post.",
+        publicErrorMessage(error, "Could not delete post."),
       );
     } finally {
       setIsDeletingPost(false);
@@ -382,8 +380,7 @@ export default function WallFeed({
           role="status"
           className="rounded-sm border hidden border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200"
         >
-          Live updates could not connect. Check the Supabase Realtime
-          configuration in the setup guide.
+          Live updates are unavailable right now. Refresh the page to reconnect.
         </p>
       )}
 
@@ -445,7 +442,7 @@ export default function WallFeed({
                     ? "Try another name or keyword."
                     : userOnly
                       ? !targetUserId
-                        ? "Add a profile to public.users in Supabase to view profile posts."
+                        ? "Please try again once profiles are available."
                         : isOwnProfile
                           ? "Your posts will appear here when you share them."
                           : `${targetUserName ?? "This user"}'s posts will appear here when they share them.`

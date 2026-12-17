@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { useRefWithInit } from "@base-ui/utils/useRefWithInit";
@@ -496,7 +498,7 @@ function FileUpload(props: FileUploadProps) {
         }
       } catch (error) {
         const errorMessage =
-          error instanceof Error ? error.message : "Upload failed";
+          publicErrorMessage(error, "Upload failed");
         for (const file of files) {
           store.dispatch({
             type: "SET_ERROR",

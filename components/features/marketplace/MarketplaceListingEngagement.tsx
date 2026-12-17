@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import {
   useCallback,
   useEffect,
@@ -172,7 +174,7 @@ export function MarketplaceListingEngagement({
       loadedEngagementKeyRef.current = `${listingId}:${profileId}`;
       setLoadedEngagementKey(`${listingId}:${profileId}`);
       toast.error(
-        error instanceof Error ? error.message : "Could not load listing activity.",
+        publicErrorMessage(error, "Could not load listing activity."),
       );
     }
   }, [listingId, profileId]);
@@ -374,7 +376,7 @@ export function MarketplaceListingEngagement({
       setLikeCount((count) => Math.max(0, count + (wasLiked ? 1 : -1)));
       if (pendingChange.receivedIds.size > 0) void refreshEngagement();
       toast.error(
-        error instanceof Error ? error.message : "Could not update listing like.",
+        publicErrorMessage(error, "Could not update listing like."),
       );
     } finally {
       setIsLiking(false);
@@ -453,7 +455,7 @@ export function MarketplaceListingEngagement({
         );
       }
       toast.error(
-        error instanceof Error ? error.message : "Could not add listing comment.",
+        publicErrorMessage(error, "Could not add listing comment."),
       );
     } finally {
       setIsSending(false);
@@ -488,7 +490,7 @@ export function MarketplaceListingEngagement({
     } catch (error) {
       preserveScrollRef.current = null;
       toast.error(
-        error instanceof Error ? error.message : "Could not load older comments.",
+        publicErrorMessage(error, "Could not load older comments."),
       );
     } finally {
       isLoadingOlderRef.current = false;
@@ -519,9 +521,7 @@ export function MarketplaceListingEngagement({
       }
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not delete listing comment.",
+        publicErrorMessage(error, "Could not delete listing comment."),
       );
     } finally {
       setDeletingCommentId(null);

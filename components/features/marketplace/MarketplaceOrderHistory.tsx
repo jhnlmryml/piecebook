@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useEffect, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import Link from "next/link";
@@ -37,7 +39,7 @@ export function MarketplaceOrderHistory({
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : "Could not load order history.");
+          setError(publicErrorMessage(loadError, "Could not load order history."));
         }
       })
       .finally(() => {

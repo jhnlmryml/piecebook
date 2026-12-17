@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { publicErrorMessage } from "@/lib/public-error";
 import {
   subscribeToRealtimeChanges,
   type PiecebookRealtimeChange,
@@ -106,10 +107,7 @@ async function loadCounts() {
           "marketplace/listing-counts",
         );
       } catch (error) {
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Could not load listing activity counts.";
+        const message = publicErrorMessage(error, "Could not load listing activity counts.");
         snapshot = { ...snapshot, status: "error", error: message };
         errorCountSnapshot = {
           status: "error",

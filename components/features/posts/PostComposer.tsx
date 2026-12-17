@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import {
   useCallback,
   useEffect,
@@ -73,11 +75,7 @@ export function PostComposer({ onPostCreated }: PostComposerProps) {
         ),
       );
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? `Could not remove unused photos: ${error.message}`
-          : "Could not remove unused photos.",
-      );
+      toast.error(publicErrorMessage(error, "Could not remove unused photos. Please try again."));
     }
   }, []);
 
@@ -117,7 +115,7 @@ export function PostComposer({ onPostCreated }: PostComposerProps) {
       );
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Photo upload failed.",
+        publicErrorMessage(error, "Photo upload failed."),
       );
     } finally {
       setIsUploading(false);
@@ -200,7 +198,7 @@ export function PostComposer({ onPostCreated }: PostComposerProps) {
       toast.success("Your post is on the wall.");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not publish your post.",
+        publicErrorMessage(error, "Could not publish your post."),
       );
     } finally {
       setIsSubmitting(false);

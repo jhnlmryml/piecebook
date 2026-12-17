@@ -8,5 +8,6 @@ export type ProfileContextValue = {
   realtimeStatus: "connecting" | "connected" | "error";
   switchProfile: (profileId: string) => Promise<void>;
   updateProfile: (profile: UserProfile) => void;
+  reloadProfiles: () => void;
   allUsers: UserProfile[];
 };

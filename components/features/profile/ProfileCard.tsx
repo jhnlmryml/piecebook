@@ -58,7 +58,7 @@ export default function ProfileCard({
       <div className="piecebook-card-surface rounded-sm p-4 text-sm">
         <p className="font-semibold">No profile data found</p>
         <p className="piecebook-muted-text mt-1 text-xs">
-          Add a profile to the public.users table in Supabase.
+          Please try again in a moment.
         </p>
       </div>
     );

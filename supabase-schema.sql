@@ -66,7 +66,7 @@ create table if not exists public.users (
   interests text[],
   dream text,
   about text,
-  image text[],
+  image text,
   created_at timestamptz not null default now()
 );
 alter table public.users add column if not exists email text;
@@ -78,6 +78,23 @@ alter table public.users add column if not exists interests text[];
 alter table public.users add column if not exists dream text;
 alter table public.users add column if not exists about text;
 alter table public.users add column if not exists image text;
+-- Earlier fresh installs created this column as an array, while the profile
+-- editor and generated types require one image URL. Stop if any row has more
+-- than one image so the migration cannot silently discard profile data.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'users'
+      and column_name = 'image' and udt_name = '_text'
+  ) then
+    if exists (select 1 from public.users where cardinality(image) > 1) then
+      raise exception 'Profile image conversion needs manual review: rows with multiple images exist';
+    end if;
+    alter table public.users alter column image type text using image[1];
+  end if;
+end
+$$;
 alter table public.users add column if not exists created_at timestamptz not null default now();
 -- Convert legacy free-text birthdays to date values. Unrecognized values are
 -- cleared so one old free-form value cannot prevent the schema from applying.

@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useProfile } from "@/context/ProfileContext";
@@ -33,8 +35,34 @@ const MarketplaceLayoutContext = createContext<MarketplaceLayoutState | null>(nu
 function MarketplaceRouteSync() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { setIsDetailPage, chooseView } = useMarketplaceLayout();
+  const { setIsDetailPage, chooseView, refreshSellerPaymentStatus, sellerPaymentStatus } = useMarketplaceLayout();
   const lastDashboardRequest = useRef<string | null>(null);
+  const latestSellerStatus = useRef(sellerPaymentStatus);
+  const returnedFromStripe = pathname === "/marketplace" && searchParams.get("stripe_connect") === "return";
+
+  useEffect(() => {
+    latestSellerStatus.current = sellerPaymentStatus;
+  }, [sellerPaymentStatus]);
+
+  useEffect(() => {
+    if (!returnedFromStripe) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    const poll = async () => {
+      if (!active || latestSellerStatus.current === "connected" || attempts >= 12) return;
+      attempts += 1;
+      await refreshSellerPaymentStatus();
+      if (active && attempts < 12) {
+        timer = setTimeout(() => void poll(), 2500);
+      }
+    };
+    timer = setTimeout(() => void poll(), 2500);
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [returnedFromStripe, refreshSellerPaymentStatus]);
 
   useEffect(() => {
     setIsDetailPage(pathname !== "/marketplace");
@@ -65,35 +93,40 @@ export function MarketplaceLayoutProvider({ children }: { children: ReactNode })
     status: Exclude<SellerPaymentStatus, "loading">;
     error: string | null;
   }>({ profileId: "", status: "unavailable", error: null });
+  const statusRequestId = useRef(0);
 
   const refreshSellerPaymentStatus = useCallback(async () => {
     if (!currentUser) return;
+    const requestId = ++statusRequestId.current;
     clearSellerStripeStatus(currentUser.id);
     try {
       const status = await getSellerStripeStatus(currentUser.id);
-      setSellerPaymentState({ profileId: currentUser.id, status, error: null });
+      if (requestId === statusRequestId.current) setSellerPaymentState({ profileId: currentUser.id, status, error: null });
     } catch (statusError: unknown) {
-      setSellerPaymentState({
-        profileId: currentUser.id,
-        status: "unavailable",
-        error: statusError instanceof Error ? statusError.message : "Could not verify Stripe seller eligibility.",
-      });
+      if (requestId === statusRequestId.current) {
+        setSellerPaymentState({
+          profileId: currentUser.id,
+          status: "unavailable",
+          error: publicErrorMessage(statusError, "Could not verify seller payment status. Please try again."),
+        });
+      }
     }
   }, [currentUser]);
 
   useEffect(() => {
     if (isProfileLoading || !currentUser) return;
     let active = true;
+    const requestId = ++statusRequestId.current;
     void getSellerStripeStatus(currentUser.id)
       .then((status) => {
-        if (active) setSellerPaymentState({ profileId: currentUser.id, status, error: null });
+        if (active && requestId === statusRequestId.current) setSellerPaymentState({ profileId: currentUser.id, status, error: null });
       })
       .catch((statusError: unknown) => {
-        if (active) {
+        if (active && requestId === statusRequestId.current) {
           setSellerPaymentState({
             profileId: currentUser.id,
             status: "unavailable",
-            error: statusError instanceof Error ? statusError.message : "Could not verify Stripe seller eligibility.",
+            error: publicErrorMessage(statusError, "Could not verify seller payment status. Please try again."),
           });
         }
       });

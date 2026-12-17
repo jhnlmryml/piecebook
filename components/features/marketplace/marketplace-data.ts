@@ -1,7 +1,8 @@
+import { publicErrorMessage } from "@/lib/public-error";
 import type { MarketplaceMessageListing } from "@/lib/messaging-events";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { Json, Tables } from "@/types/supabase";
-import { apiRequest, ApiRequestError, jsonRequest } from "@/lib/api-client";
+import { apiRequest, ApiRequestError, fetchWithTimeout, jsonRequest } from "@/lib/api-client";
 import {
   MARKETPLACE_IMAGE_BUCKET,
   marketplaceCategories,
@@ -223,7 +224,7 @@ export async function refreshMarketplaceListings() {
       setListingsSnapshot({
         status: "error",
         listings: emptyListings,
-        error: error instanceof Error ? error.message : "Could not load Marketplace listings.",
+        error: publicErrorMessage(error, "Could not load Marketplace listings."),
       });
     })
     .finally(() => {
@@ -382,7 +383,7 @@ export async function createMarketplaceListing(input: CreateMarketplaceListingIn
       } catch (cleanupError) {
         console.error(
           "Could not roll back listing photo uploads:",
-          cleanupError instanceof Error ? cleanupError.message : "Unknown storage error.",
+          publicErrorMessage(cleanupError, "Unknown storage error."),
         );
       }
     }
@@ -452,7 +453,7 @@ export async function checkoutMarketplaceListing(input: {
   quantity: number;
   buyerEmail?: string;
 }): Promise<{ checkoutUrl: string }> {
-  const response = await fetch("/api/marketplace/checkout", {
+  const response = await fetchWithTimeout("/api/marketplace/checkout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

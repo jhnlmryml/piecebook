@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Heart, ImageOff, MessageCircle } from "lucide-react";
@@ -48,7 +50,7 @@ export default function MarketplaceOrderPage({ orderId }: { orderId: string }) {
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : "Could not load this order record.");
+          setError(publicErrorMessage(loadError, "Could not load this order record."));
         }
       })
       .finally(() => {
@@ -204,9 +206,7 @@ export function OrderEngagementHistory({ sourceListingId }: { sourceListingId: s
       .catch((loadError: unknown) => {
         if (active) {
           setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Could not load saved item likes and comments.",
+            publicErrorMessage(loadError, "Could not load saved item likes and comments."),
           );
         }
       })

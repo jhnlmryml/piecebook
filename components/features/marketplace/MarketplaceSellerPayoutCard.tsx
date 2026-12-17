@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { BadgeCheck, CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchWithTimeout } from "@/lib/api-client";
+import { publicErrorMessage } from "@/lib/public-error";
 import { Card } from "@/components/ui/card";
 import { useMarketplaceLayout, type SellerPaymentStatus } from "./MarketplaceLayoutContext";
 
@@ -37,7 +39,7 @@ export function MarketplaceSellerPayoutCard({
     setIsConnecting(true);
     setActionError(null);
     try {
-      const response = await fetch("/api/stripe/connect", {
+      const response = await fetchWithTimeout("/api/stripe/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...(listingId ? { listingId } : {}), profileId }),
@@ -50,7 +52,7 @@ export function MarketplaceSellerPayoutCard({
       }
       await refreshSellerPaymentStatus();
     } catch (connectError) {
-      setActionError(connectError instanceof Error ? connectError.message : "Could not start Stripe onboarding.");
+      setActionError(publicErrorMessage(connectError, "Could not start seller setup. Please try again."));
       await refreshSellerPaymentStatus();
     } finally {
       setIsConnecting(false);

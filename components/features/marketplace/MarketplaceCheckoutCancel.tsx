@@ -1,5 +1,8 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+import { fetchWithTimeout } from "@/lib/api-client";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, LoaderCircle } from "lucide-react";
@@ -21,7 +24,7 @@ export function MarketplaceCheckoutCancel({
   useEffect(() => {
     let active = true;
     if (!orderId || !cancelToken) return;
-    void fetch("/api/stripe/cancel-checkout", {
+    void fetchWithTimeout("/api/stripe/cancel-checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ orderId, cancelToken }),
@@ -33,7 +36,7 @@ export function MarketplaceCheckoutCancel({
     }).catch((cancelError: unknown) => {
       if (!active) return;
       setState("error");
-      setError(cancelError instanceof Error ? cancelError.message : "Could not cancel this Checkout session.");
+      setError(publicErrorMessage(cancelError, "Could not cancel this Checkout session."));
     });
     return () => { active = false; };
   }, [cancelToken, orderId]);

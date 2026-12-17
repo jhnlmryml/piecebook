@@ -83,14 +83,14 @@ async function dispatch(
         {
           error: {
             code: "METHOD_NOT_ALLOWED",
-            message: "This HTTP method is not supported for the resource.",
+            message: "This action is not available.",
           },
         },
         { status: 405, headers: { Allow: allowedMethods.join(", ") } },
       );
     }
     return json(
-      { error: { code: "NOT_FOUND", message: "The API resource was not found." } },
+      { error: { code: "NOT_FOUND", message: "The requested item was not found." } },
       404,
     );
   } catch (error) {

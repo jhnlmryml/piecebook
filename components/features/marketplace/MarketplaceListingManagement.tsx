@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useState, type SubmitEvent } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -94,7 +96,7 @@ export function MarketplaceListingManagement({
       setIsEditOpen(false);
       toast.success("Listing updated.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not update this listing.");
+      toast.error(publicErrorMessage(error, "Could not update this listing."));
     } finally {
       setIsSaving(false);
     }
@@ -110,7 +112,7 @@ export function MarketplaceListingManagement({
       if (cleanupWarning) toast.warning(cleanupWarning);
       else toast.success("Listing deleted.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not delete this listing.");
+      toast.error(publicErrorMessage(error, "Could not delete this listing."));
     } finally {
       setIsDeleting(false);
     }

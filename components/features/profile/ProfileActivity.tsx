@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -282,9 +284,7 @@ export function ProfileActivity({
             retryCount,
             status: "error",
             error:
-              error instanceof Error
-                ? error.message
-                : "Could not load profile activity.",
+              publicErrorMessage(error, "Could not load profile activity."),
           });
         }
       });

@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type SubmitEvent } from "react";
 import { ArrowLeft, MessageCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -206,7 +208,7 @@ export function MessagingCenter() {
       setUnreadCount(await getUnreadMessageCount(profileId));
     } catch (loadError) {
       toast.error(
-        loadError instanceof Error ? loadError.message : "Could not load unread messages.",
+        publicErrorMessage(loadError, "Could not load unread messages."),
       );
     }
   }, []);
@@ -296,9 +298,7 @@ export function MessagingCenter() {
       .catch((loadError: unknown) => {
         missingListingIds.forEach((listingId) => requestedMarketplaceListingsRef.current.delete(listingId));
         toast.error(
-          loadError instanceof Error
-            ? loadError.message
-            : "Could not load marketplace listing details.",
+          publicErrorMessage(loadError, "Could not load marketplace listing details."),
         );
       });
   }, [marketplaceListings, messages]);
@@ -326,9 +326,7 @@ export function MessagingCenter() {
         .catch((loadError: unknown) => {
           requestedMarketplaceOrdersRef.current.delete(orderId);
           toast.error(
-            loadError instanceof Error
-              ? loadError.message
-              : "Could not load marketplace order details.",
+            publicErrorMessage(loadError, "Could not load marketplace order details."),
           );
         });
     }
@@ -353,9 +351,7 @@ export function MessagingCenter() {
       .catch((loadError: unknown) => {
         if (active) {
           setListingConversationsLoadError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Could not load item conversations.",
+            publicErrorMessage(loadError, "Could not load item conversations."),
           );
         }
       })
@@ -376,7 +372,7 @@ export function MessagingCenter() {
       .then(setUnreadCount)
       .catch((loadError: unknown) => {
         toast.error(
-          loadError instanceof Error ? loadError.message : "Could not load unread messages.",
+          publicErrorMessage(loadError, "Could not load unread messages."),
         );
       });
 
@@ -418,9 +414,7 @@ export function MessagingCenter() {
             })
             .catch((archiveError: unknown) => {
               toast.error(
-                archiveError instanceof Error
-                  ? archiveError.message
-                  : "Could not restore the conversation to your inbox.",
+                publicErrorMessage(archiveError, "Could not restore the conversation to your inbox."),
               );
             });
         }
@@ -470,7 +464,7 @@ export function MessagingCenter() {
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : "Could not load messages.");
+          setError(publicErrorMessage(loadError, "Could not load messages."));
           setLoadedProfileId(currentUser.id);
         }
       });
@@ -513,7 +507,7 @@ export function MessagingCenter() {
       .catch((readError: unknown) => {
         if (active) {
           toast.error(
-            readError instanceof Error ? readError.message : "Could not mark messages as read.",
+            publicErrorMessage(readError, "Could not mark messages as read."),
           );
         }
       });
@@ -684,7 +678,7 @@ export function MessagingCenter() {
         toMessageWithReactions(sentMessage),
       ]);
     } catch (sendError) {
-      setError(sendError instanceof Error ? sendError.message : "Could not send message.");
+      setError(publicErrorMessage(sendError, "Could not send message."));
     } finally {
       setIsSending(false);
     }
@@ -745,7 +739,7 @@ export function MessagingCenter() {
         }),
       );
       toast.error(
-        reactionError instanceof Error ? reactionError.message : "Could not update reaction.",
+        publicErrorMessage(reactionError, "Could not update reaction."),
       );
     } finally {
       setReactingMessageIds((current) => {
@@ -761,7 +755,7 @@ export function MessagingCenter() {
       await navigator.clipboard.writeText(body);
       toast.success("Message copied.");
     } catch (copyError) {
-      toast.error(copyError instanceof Error ? copyError.message : "Could not copy message.");
+      toast.error(publicErrorMessage(copyError, "Could not copy message."));
     }
   }
 
@@ -787,7 +781,7 @@ export function MessagingCenter() {
         ),
       );
     } catch (editError) {
-      toast.error(editError instanceof Error ? editError.message : "Could not edit message.");
+      toast.error(publicErrorMessage(editError, "Could not edit message."));
     } finally {
       setIsSending(false);
     }
@@ -823,7 +817,7 @@ export function MessagingCenter() {
       if (cleanupWarning) toast.warning(cleanupWarning);
     } catch (deleteError) {
       toast.error(
-        deleteError instanceof Error ? deleteError.message : "Could not delete message.",
+        publicErrorMessage(deleteError, "Could not delete message."),
       );
     } finally {
       setIsDeletingMessage(false);
@@ -844,7 +838,7 @@ export function MessagingCenter() {
       );
     } catch (archiveError) {
       toast.error(
-        archiveError instanceof Error ? archiveError.message : "Could not update conversation.",
+        publicErrorMessage(archiveError, "Could not update conversation."),
       );
     }
   }
@@ -880,7 +874,7 @@ export function MessagingCenter() {
       void refreshUnreadCount(currentUser.id);
     } catch (deleteError) {
       toast.error(
-        deleteError instanceof Error ? deleteError.message : "Could not delete conversation.",
+        publicErrorMessage(deleteError, "Could not delete conversation."),
       );
     } finally {
       setIsDeletingConversation(false);

@@ -1,5 +1,8 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+import { fetchWithTimeout } from "@/lib/api-client";
+
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
@@ -133,12 +136,12 @@ function formatDate(value: string) {
 
 const pendingDashboardRequests = new Map<string, Promise<SellerDashboardData>>();
 
-function fetchSellerDashboard(profileId: string): Promise<SellerDashboardData> {
-  const pending = pendingDashboardRequests.get(profileId);
+function fetchSellerDashboard(profileId: string, force = false): Promise<SellerDashboardData> {
+  const pending = !force && pendingDashboardRequests.get(profileId);
   if (pending) return pending;
   const query = new URLSearchParams({ profileId });
   const request = (async () => {
-    const response = await fetch(`/api/marketplace/seller-dashboard?${query.toString()}`, { cache: "no-store" });
+    const response = await fetchWithTimeout(`/api/marketplace/seller-dashboard?${query.toString()}`, { cache: "no-store" });
     const result = (await response.json()) as SellerDashboardData | { error?: { message?: string } };
     if (!response.ok || !("stripe" in result)) {
       throw new Error("error" in result ? result.error?.message ?? "Could not load your seller dashboard." : "Could not load your seller dashboard.");
@@ -147,7 +150,7 @@ function fetchSellerDashboard(profileId: string): Promise<SellerDashboardData> {
   })().finally(() => {
     if (pendingDashboardRequests.get(profileId) === request) pendingDashboardRequests.delete(profileId);
   });
-  pendingDashboardRequests.set(profileId, request);
+  if (!force) pendingDashboardRequests.set(profileId, request);
   return request;
 }
 
@@ -196,6 +199,7 @@ export function MarketplaceSellerDashboard({
     [sellerListings],
   );
   const previousListings = useRef<{ profileId: string; snapshot: string } | null>(null);
+  const eligibilityRefreshProfile = useRef<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     if (!currentProfileId) return;
@@ -207,10 +211,34 @@ export function MarketplaceSellerDashboard({
         profileId: currentProfileId,
         loading: false,
         data: null,
-        error: error instanceof Error ? error.message : "Could not load your seller dashboard.",
+        error: publicErrorMessage(error, "Could not load your seller dashboard."),
       });
     }
   }, [currentProfileId]);
+
+  useEffect(() => {
+    if (sellerPaymentStatus !== "connected") {
+      eligibilityRefreshProfile.current = null;
+      return;
+    }
+    if (
+      !currentProfileId ||
+      dashboardState.profileId !== currentProfileId ||
+      dashboardState.loading ||
+      dashboardData?.stripe.paymentEligible ||
+      eligibilityRefreshProfile.current === currentProfileId
+    ) return;
+    eligibilityRefreshProfile.current = currentProfileId;
+    let active = true;
+    void fetchSellerDashboard(currentProfileId, true)
+      .then((data) => {
+        if (active) setDashboardState({ profileId: currentProfileId, loading: false, data, error: null });
+      })
+      .catch((error: unknown) => {
+        if (active) setDashboardState({ profileId: currentProfileId, loading: false, data: null, error: publicErrorMessage(error, "Could not load your seller dashboard.") });
+      });
+    return () => { active = false; };
+  }, [currentProfileId, dashboardData?.stripe.paymentEligible, dashboardState.loading, dashboardState.profileId, sellerPaymentStatus]);
 
   useEffect(() => {
     let active = true;
@@ -225,7 +253,7 @@ export function MarketplaceSellerDashboard({
             profileId: currentProfileId,
             loading: false,
             data: null,
-            error: error instanceof Error ? error.message : "Could not load your seller dashboard.",
+            error: publicErrorMessage(error, "Could not load your seller dashboard."),
           });
         }
       });
@@ -249,7 +277,7 @@ export function MarketplaceSellerDashboard({
             profileId: currentProfileId,
             loading: false,
             data: null,
-            error: error instanceof Error ? error.message : "Could not load your seller dashboard.",
+            error: publicErrorMessage(error, "Could not load your seller dashboard."),
           });
         }
       });
@@ -614,7 +642,7 @@ function OrdersSection({ orders, metrics }: { orders: SellerOrder[]; metrics: No
           </div>
         )}
       </Card>
-      <p className="mt-3 text-xs leading-5 text-muted-foreground">The existing order schema records payment state but does not track shipping or fulfillment milestones.</p>
+      <p className="mt-3 text-xs leading-5 text-muted-foreground">Shipping and fulfillment updates are not available for these orders yet.</p>
     </section>
   );
 }

@@ -1,4 +1,6 @@
 import Stripe from "stripe";
+import { after } from "next/server";
+import { reportServerError } from "@/lib/server/error-reporting";
 import { z } from "zod";
 import { sendMarketplaceOrderEmails } from "@/lib/server/marketplace-order-email";
 import { getStripeClient, getSupabaseAdminClient, syncSellerStripeAccount, toSellerStripeAccountSnapshot } from "@/lib/server/stripe-marketplace";
@@ -205,6 +207,7 @@ export async function POST(request: Request) {
     console.info(JSON.stringify({ scope: "stripe_webhook", eventId: event.id, eventType: event.type, connectedAccountId: eventAccountId, result: "ignored", reason: "unsupported_event" }));
     return accepted("Ignored unrelated Stripe event.");
   } catch (error) {
+    after(() => reportServerError(error, "Stripe webhook processing"));
     console.error(JSON.stringify({
       scope: "stripe_webhook",
       eventId: event.id,

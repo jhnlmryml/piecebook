@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -159,7 +161,7 @@ export default function MarketplaceListingPage({
             key: sellerStatusKey,
             attempt: sellerStatusRetryCount,
             status: "unavailable",
-            error: statusError instanceof Error ? statusError.message : "Could not verify seller payout setup.",
+            error: publicErrorMessage(statusError, "Could not verify seller payout setup."),
           });
         }
       });
@@ -301,7 +303,7 @@ export default function MarketplaceListingPage({
       });
       window.location.assign(checkoutUrl);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not complete checkout.");
+      toast.error(publicErrorMessage(error, "Could not complete checkout."));
     } finally {
       setIsPurchasing(false);
     }

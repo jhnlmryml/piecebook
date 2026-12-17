@@ -19,6 +19,7 @@ import {
 import { getUserProfiles } from "@/lib/user-profiles";
 import type { ProfileContextValue } from "@/types/profile-context";
 import type { UserProfile } from "@/types/user-profile";
+import { publicErrorMessage } from "@/lib/public-error";
 
 const PROFILE_STORAGE_KEY = "piecebook_profile_id";
 const LEGACY_PROFILE_STORAGE_KEY = "piecebook_session_user_id";
@@ -66,6 +67,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [realtimeStatus, setRealtimeStatus] =
     useState<ProfileContextValue["realtimeStatus"]>("error");
   const activeProfileId = currentUser?.id;
+  const [reloadCount, setReloadCount] = useState(0);
+  const reloadProfiles = useCallback(() => {
+    setIsLoading(true);
+    setReloadCount((count) => count + 1);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -76,18 +82,14 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         const selectedProfile = chooseInitialProfile(profiles);
         setAllUsers(profiles);
         setCurrentUser(selectedProfile);
-        setProfileError(
-          selectedProfile ? null : "No profile data found. Add profiles to public.users in Supabase.",
-        );
+        setProfileError(selectedProfile ? null : "No profiles are available yet. Please try again later.");
         if (selectedProfile) saveProfileId(selectedProfile.id);
       })
       .catch((error: unknown) => {
         if (!active) return;
         setAllUsers([]);
         setCurrentUser(null);
-        setProfileError(
-          error instanceof Error ? error.message : "Could not load profiles from Supabase.",
-        );
+        setProfileError(publicErrorMessage(error, "Could not load profiles. Please try again."));
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -95,6 +97,28 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
+    };
+  }, [reloadCount]);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void getUserProfiles().then((profiles) => {
+        if (!active) return;
+        setAllUsers(profiles);
+        setCurrentUser((selected) =>
+          profiles.find((profile) => profile.id === selected?.id) ?? chooseInitialProfile(profiles),
+        );
+        setProfileError(profiles.length ? null : "No profiles are available yet. Please try again later.");
+      }).catch((error: unknown) => {
+        if (active) setProfileError(publicErrorMessage(error, "Could not refresh profiles. Please try again."));
+      });
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
 
@@ -171,6 +195,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       realtimeStatus,
       switchProfile,
       updateProfile,
+      reloadProfiles,
     }),
     [
       allUsers,
@@ -181,6 +206,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       realtimeStatus,
       switchProfile,
       updateProfile,
+      reloadProfiles,
     ],
   );
 

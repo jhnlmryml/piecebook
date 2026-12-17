@@ -21,6 +21,7 @@ import {
   parseQuery,
   readFormData,
   readJson,
+  reportNonfatalServerError,
   requireUuid,
 } from "@/lib/server/api-utils";
 import { z } from "zod";
@@ -235,6 +236,7 @@ async function createListingFromFormData(request: Request) {
       try {
         await removeListingImages(input.sellerId, uploadedPaths);
       } catch (cleanupError) {
+        reportNonfatalServerError(cleanupError, "Listing photo rollback");
         console.error(
           "Could not roll back listing photo uploads:",
           cleanupError instanceof Error ? cleanupError.message : "Unknown storage error.",
@@ -624,7 +626,8 @@ async function deleteListingComment(
       if (cleanupError) databaseError("Could not remove listing comment images", cleanupError);
     }
   } catch (error) {
-    storageCleanupError = error instanceof Error ? error.message : "Could not remove comment images.";
+    reportNonfatalServerError(error, "Listing comment image cleanup");
+    storageCleanupError = "The comment was deleted, but some photos could not be removed.";
   }
   return json({ storageCleanupError } satisfies { storageCleanupError?: string });
 }

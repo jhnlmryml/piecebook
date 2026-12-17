@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import {
   useCallback,
   useEffect,
@@ -172,7 +174,7 @@ export function PostComments({
       loadRequestedRef.current = false;
       if (showLoading) {
         toast.error(
-          error instanceof Error ? error.message : "Could not load comments.",
+          publicErrorMessage(error, "Could not load comments."),
         );
       }
     } finally {
@@ -269,7 +271,7 @@ export function PostComments({
     } catch (error) {
       preserveScrollRef.current = null;
       toast.error(
-        error instanceof Error ? error.message : "Could not load older comments.",
+        publicErrorMessage(error, "Could not load older comments."),
       );
     } finally {
       isLoadingOlderRef.current = false;
@@ -352,7 +354,7 @@ export function PostComments({
         );
       }
       toast.error(
-        error instanceof Error ? error.message : "Could not add comment.",
+        publicErrorMessage(error, "Could not add comment."),
       );
     } finally {
       setIsSending(false);
@@ -384,7 +386,7 @@ export function PostComments({
       }
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not delete comment.",
+        publicErrorMessage(error, "Could not delete comment."),
       );
     } finally {
       setDeletingCommentId(null);

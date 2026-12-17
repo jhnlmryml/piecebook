@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useEffect, useMemo, useRef, useState, type SubmitEvent } from "react";
 import Image from "next/image";
 import { Loader2, Save, X } from "lucide-react";
@@ -190,7 +192,7 @@ export function ProfileEditDialog({ user }: { user: UserProfile }) {
       if (uploadedImagePath) {
         await removeProfileImage(uploadedImagePath).catch(() => undefined);
       }
-      toast.error(error instanceof Error ? error.message : "Could not save profile.");
+      toast.error(publicErrorMessage(error, "Could not save profile."));
     } finally {
       setIsSaving(false);
     }

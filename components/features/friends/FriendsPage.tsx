@@ -26,7 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getInitials } from "@/lib/get-initials";
 
 export default function FriendsPage() {
-  const { currentUser, allUsers, isLoading } = useProfile();
+  const { currentUser, allUsers, isLoading, profileError, reloadProfiles } = useProfile();
   const router = useRouter();
   const friends = allUsers.filter((user) => user.id !== currentUser?.id);
 
@@ -80,6 +80,14 @@ export default function FriendsPage() {
               </Card>
             ))}
           </div>
+        ) : profileError && allUsers.length === 0 ? (
+          <Empty role="alert" className="min-h-64 rounded-2xl border border-dashed border-border bg-card shadow-sm">
+            <EmptyHeader>
+              <EmptyTitle>Profiles are unavailable</EmptyTitle>
+              <EmptyDescription>{profileError}</EmptyDescription>
+            </EmptyHeader>
+            <Button type="button" variant="outline" onClick={reloadProfiles}>Try again</Button>
+          </Empty>
         ) : friends.length === 0 ? (
           <Empty className="min-h-64 rounded-2xl border border-dashed border-border bg-card shadow-sm">
             <EmptyHeader>

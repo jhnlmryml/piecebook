@@ -1,5 +1,6 @@
 import Stripe from "stripe";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
+import { reportServerError } from "@/lib/server/error-reporting";
 import { z } from "zod";
 import { ApiError, apiErrorResponse, json, readJson, requireUuid } from "@/lib/server/api-utils";
 import {
@@ -20,15 +21,15 @@ function isStripeError(error: unknown): error is Stripe.errors.StripeError {
 function stripeConnectErrorResponse(error: unknown, operation: "status" | "onboarding") {
   if (error instanceof Error) {
     const message = error.message;
-    console.error(`Stripe Connect ${operation} failed:`, error.name, message);
 
     if (/seller(?:'s)? Stripe account/i.test(message)) {
+      after(() => reportServerError(error, `Stripe Connect ${operation}`));
       return json(
         {
           error: {
             code: "STRIPE_CONNECT_STORAGE_NOT_READY",
             message:
-              "Stripe account storage is missing or out of date. Apply supabase-stripe-connect-migration.sql in Supabase, then retry.",
+              "Seller payments are temporarily unavailable. Please try again later.",
           },
         },
         503,
@@ -41,12 +42,13 @@ function stripeConnectErrorResponse(error: unknown, operation: "status" | "onboa
       message.includes("NEXT_PUBLIC_APP_URL") ||
       message.includes("STRIPE_CONNECT_ACCOUNT_COUNTRY")
     ) {
+      after(() => reportServerError(error, `Stripe Connect ${operation}`));
       return json(
         {
           error: {
             code: "STRIPE_CONNECT_CONFIGURATION_MISSING",
             message:
-              "Stripe Connect is missing a required server setting. Check the deployment environment variables and retry.",
+              "Seller payments are temporarily unavailable. Please try again later.",
           },
         },
         503,

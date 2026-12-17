@@ -5,6 +5,8 @@ import Link from "next/link";
 import { SupabaseImageWithFallback } from "@/components/shared/SupabaseImageWithFallback";
 import { BadgeCheck, CircleAlert, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchWithTimeout } from "@/lib/api-client";
+import { publicErrorMessage } from "@/lib/public-error";
 import { Card } from "@/components/ui/card";
 
 type CheckoutDetails = {
@@ -33,15 +35,18 @@ export function MarketplaceCheckoutSuccess({ sessionId }: { sessionId: string | 
   const [details, setDetails] = useState<CheckoutDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let active = true;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let pendingChecks = 0;
+    let failedChecks = 0;
     if (!sessionId) return;
 
     const loadStatus = async () => {
       try {
-        const response = await fetch(`/api/stripe/checkout-status?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
+        const response = await fetchWithTimeout(`/api/stripe/checkout-status?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
         const result = (await response.json()) as CheckoutDetails | { error?: { message?: string } };
         if (!response.ok) throw new Error("error" in result ? result.error?.message ?? "Could not load the order confirmation." : "Could not load the order confirmation.");
         if (!active || !("order" in result)) return;
@@ -49,15 +54,16 @@ export function MarketplaceCheckoutSuccess({ sessionId }: { sessionId: string | 
         setError(null);
         setIsLoading(false);
         if (result.paymentStatus === "pending") {
-          timeout = setTimeout(() => void loadStatus(), 2500);
+          pendingChecks += 1;
+          if (pendingChecks < 12) timeout = setTimeout(() => void loadStatus(), 2500);
+          else setError("Payment confirmation is taking longer than expected. Please try again shortly.");
         }
       } catch (statusError) {
         if (!active) return;
-        setError(statusError instanceof Error ? statusError.message : "Could not load the order confirmation.");
+        setError(publicErrorMessage(statusError, "Could not load the order confirmation. Please try again."));
         setIsLoading(false);
-        // A temporary status API or network error should not leave this page
-        // permanently stale. The next request starts only after this one ends.
-        timeout = setTimeout(() => void loadStatus(), 5000);
+        failedChecks += 1;
+        if (failedChecks < 3) timeout = setTimeout(() => void loadStatus(), 5000);
       }
     };
 
@@ -66,12 +72,12 @@ export function MarketplaceCheckoutSuccess({ sessionId }: { sessionId: string | 
       active = false;
       if (timeout) clearTimeout(timeout);
     };
-  }, [sessionId]);
+  }, [sessionId, retryCount]);
 
   const missingSession = !sessionId;
   const visibleError = missingSession ? "The Stripe Checkout session is missing from this link." : error;
   const isPaid = details?.paymentStatus === "paid";
-  const isWaiting = !missingSession && (isLoading || details?.paymentStatus === "pending");
+  const isWaiting = !visibleError && !missingSession && (isLoading || details?.paymentStatus === "pending");
 
   return (
     <main className="scrollbar-hide h-full min-h-0 overflow-y-auto px-3 py-6 sm:px-6 sm:py-10">
@@ -114,6 +120,9 @@ export function MarketplaceCheckoutSuccess({ sessionId }: { sessionId: string | 
 
         <div className="mt-6 flex flex-wrap gap-2">
           <Button nativeButton={false} render={<Link href="/marketplace" />} className="rounded-xl">Back to marketplace</Button>
+          {visibleError && !missingSession && (
+            <Button type="button" variant="outline" onClick={() => { setError(null); setIsLoading(true); setRetryCount((count) => count + 1); }}>Try again</Button>
+          )}
           {isPaid && details && (
             <Button nativeButton={false} render={<Link href={`/marketplace/orders/${details.order.id}`} />} variant="outline" className="rounded-xl">View order</Button>
           )}

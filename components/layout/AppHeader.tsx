@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -7,6 +9,7 @@ import {
   CircleUserRoundIcon,
   Home,
   Loader2,
+  RefreshCw,
   Search,
   ShoppingBag,
   Users,
@@ -88,6 +91,7 @@ export default function AppHeader({
     isSwitching,
     allUsers,
     switchProfile,
+    reloadProfiles,
   } = useProfile();
   const pathname = usePathname();
   const isHomePage = pathname === "/";
@@ -163,12 +167,14 @@ export default function AppHeader({
               <HeaderUserSkeleton />
             </div>
           ) : allUsers.length === 0 ? (
-            <span
-              className="piecebook-muted-text max-w-40 text-right text-xs"
-              title={profileError ?? undefined}
-            >
-              {profileError ?? "No profiles available"}
-            </span>
+            <div className="flex items-center gap-1">
+              <span className="piecebook-muted-text max-w-40 text-right text-xs">
+                {profileError ?? "No profiles available"}
+              </span>
+              <Button type="button" size="icon" variant="ghost" aria-label="Retry loading profiles" onClick={reloadProfiles}>
+                <RefreshCw aria-hidden="true" className="size-4" />
+              </Button>
+            </div>
           ) : (
             <>
               <DropdownMenu>
@@ -268,9 +274,7 @@ export default function AppHeader({
                             void switchProfile(user.id).catch(
                               (error: unknown) => {
                                 toast.error(
-                                  error instanceof Error
-                                    ? error.message
-                                    : "Could not switch accounts.",
+                                  publicErrorMessage(error, "Could not switch accounts."),
                                 );
                               },
                             );

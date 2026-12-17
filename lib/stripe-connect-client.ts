@@ -22,7 +22,7 @@ export function getSellerStripeStatus(profileId: string): Promise<SellerStripeSt
   if (cached) sellerStatusCache.delete(profileId);
 
   const query = new URLSearchParams({ profileId });
-  const promise = fetch(`/api/stripe/connect?${query.toString()}`, { cache: "no-store" })
+  const promise = fetchWithTimeout(`/api/stripe/connect?${query.toString()}`, { cache: "no-store" })
     .then(async (response) => {
       const result = (await response.json()) as SellerStripeStatusResponse;
       if (!response.ok || !result.status) {
@@ -47,3 +47,4 @@ export function getSellerStripeStatus(profileId: string): Promise<SellerStripeSt
   }
   return promise;
 }
+import { fetchWithTimeout } from "@/lib/api-client";

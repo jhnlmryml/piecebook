@@ -1,10 +1,13 @@
 import { z, type ZodType } from "zod";
+import { after } from "next/server";
+import { reportServerError } from "@/lib/server/error-reporting";
 
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
     message: string,
+    public readonly technicalCause?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -15,8 +18,15 @@ export function json<T>(body: T, status = 200): Response {
   return Response.json(body, { status });
 }
 
+export function reportNonfatalServerError(error: unknown, context: string): void {
+  after(() => reportServerError(error, context));
+}
+
 export function apiErrorResponse(error: unknown): Response {
   if (error instanceof ApiError) {
+    if (error.status >= 500) {
+      after(() => reportServerError(error.technicalCause ?? error, `API ${error.code}`));
+    }
     return json(
       { error: { code: error.code, message: error.message } },
       error.status,
@@ -35,10 +45,7 @@ export function apiErrorResponse(error: unknown): Response {
     );
   }
 
-  console.error(
-    "Unhandled API request error:",
-    error instanceof Error ? error.message : "Unknown server error.",
-  );
+  after(() => reportServerError(error, "Unhandled API request error"));
   return json(
     {
       error: {
@@ -55,7 +62,7 @@ export async function readJson<T>(
   schema: ZodType<T>,
 ): Promise<T> {
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
-    throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json.");
+    throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "This request format is not supported.");
   }
 
   let payload: unknown;
@@ -81,7 +88,7 @@ export async function readFormData(
   maxBytes = 52 * 1024 * 1024,
 ): Promise<FormData> {
   if (!request.headers.get("content-type")?.toLowerCase().includes("multipart/form-data")) {
-    throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be multipart/form-data.");
+    throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "This upload format is not supported.");
   }
   const contentLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
@@ -110,11 +117,17 @@ export function databaseError(
   context: string,
   error: { code?: string; message: string },
 ): never {
-  console.error(`${context}:`, error.code ?? "UNKNOWN", error.message);
   if (error.code === "23505" || error.code === "P0001") {
     throw new ApiError(409, "CONFLICT", "The request conflicts with current data.");
   }
-  throw new ApiError(500, "DATABASE_ERROR", "The request could not be completed.");
+  // Supabase outages can arrive as HTML from its proxy rather than PostgREST JSON.
+  const unavailable = !error.code || /^5\d\d$/.test(error.code) || /<html|<!doctype html|fetch failed|invalid ssl certificate/i.test(error.message);
+  throw new ApiError(
+    unavailable ? 503 : 500,
+    unavailable ? "SERVICE_UNAVAILABLE" : "DATABASE_ERROR",
+    unavailable ? "The service is temporarily unavailable. Please try again." : "The request could not be completed.",
+    { context, code: error.code, message: error.message.slice(0, 4000) },
+  );
 }
 
 export function notFound(message = "The requested resource was not found."): never {

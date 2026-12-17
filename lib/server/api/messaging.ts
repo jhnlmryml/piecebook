@@ -15,6 +15,7 @@ import {
   parseQuery,
   readFormData,
   readJson,
+  reportNonfatalServerError,
   requireUuid,
 } from "@/lib/server/api-utils";
 import { z } from "zod";
@@ -359,6 +360,7 @@ async function sendMessage(request: Request) {
           parsedFields.data.senderId,
         );
       } catch (cleanupError) {
+        reportNonfatalServerError(cleanupError, "Message attachment rollback");
         console.error(
           "Could not roll back message attachment uploads:",
           cleanupError instanceof Error ? cleanupError.message : "Unknown storage error.",
@@ -426,9 +428,8 @@ async function deleteMessageForEveryone(request: Request, messageId: string) {
   try {
     await removeAttachments(paths, senderId);
   } catch (error) {
-    cleanupWarning = error instanceof Error
-      ? error.message
-      : "Attachments could not be removed from storage.";
+    reportNonfatalServerError(error, "Message attachment cleanup");
+    cleanupWarning = "The message was deleted, but some attachments could not be removed.";
   }
   return json({ cleanupWarning });
 }

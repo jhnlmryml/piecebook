@@ -14,6 +14,7 @@ import {
   parseQuery,
   readFormData,
   readJson,
+  reportNonfatalServerError,
   requireUuid,
 } from "@/lib/server/api-utils";
 import { marketplaceListingPublicColumns } from "@/lib/marketplace-validation";
@@ -210,7 +211,12 @@ async function handleProfiles(
     const fields = await readJson(request, profileFieldsSchema);
     const { data, error } = await supabase
       .from("users")
-      .update(fields)
+      .update({
+        ...fields,
+        birthdate: fields.birthdate || null,
+        email: fields.email || null,
+        image: fields.image || null,
+      })
       .eq("id", profileId)
       .select(profileColumns)
       .maybeSingle();
@@ -311,7 +317,8 @@ async function handlePosts(
     let cleanupWarning: string | null = null;
     try {
       await removeOwnedObjects("post", profileId, paths);
-    } catch {
+    } catch (error) {
+      reportNonfatalServerError(error, "Post image cleanup");
       cleanupWarning = "The post was deleted, but some photos could not be removed.";
     }
     return json({ cleanupWarning });
@@ -414,7 +421,8 @@ async function handlePostComments(
     try {
       await removeOwnedObjects("comment", profileId, paths);
     } catch (error) {
-      storageCleanupError = error instanceof Error ? error.message : "Could not remove comment images.";
+      reportNonfatalServerError(error, "Post comment image cleanup");
+      storageCleanupError = "The comment was deleted, but some photos could not be removed.";
     }
     return json({ storageCleanupError } satisfies { storageCleanupError?: string });
   }

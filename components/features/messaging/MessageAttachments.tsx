@@ -1,5 +1,7 @@
 "use client";
 
+import { publicErrorMessage } from "@/lib/public-error";
+
 import { useState } from "react";
 import { Download, LoaderCircle, Paperclip } from "lucide-react";
 import Image from "next/image";
@@ -62,9 +64,7 @@ export function MessageAttachments({
       toast.success("Download started.");
     } catch (downloadError) {
       toast.error(
-        downloadError instanceof Error
-          ? downloadError.message
-          : "Could not download attachment.",
+        publicErrorMessage(downloadError, "Could not download attachment."),
       );
     } finally {
       setDownloadingPath(null);
